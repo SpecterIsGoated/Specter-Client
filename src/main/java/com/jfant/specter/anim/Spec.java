@@ -21,6 +21,13 @@ public record Spec(double millis, Easing easing, Channel channel) {
    public static final Spec WORLD = new Spec(1400.0, Easing.IN_OUT_SINE, Channel.WORLD);
    public static final Spec WORLD_FADE = new Spec(900.0, Easing.IN_OUT_SINE, Channel.WORLD);
    public static final Spec ZOOM = new Spec(220.0, Easing.OUT_CUBIC, Channel.CAMERA);
+   // Precomputed variants for hot paths (scaled() allocates a record per call)
+   public static final Spec HOVER_OUT = HOVER.scaled(1.7);
+   public static final Spec PRESS_HIT = PRESS.scaled(2.2);
+   public static final Spec TINT_LIT = TINT.scaled(1.4);
+   public static final Spec TINT_SOME = TINT.scaled(1.6);
+   public static final Spec TINT_SLOW = TINT.scaled(3.0);
+   public static final Spec POP_OUT_SLOW = POP_OUT.scaled(1.6);
 
    public Spec(double millis, Easing easing, Channel channel) {
       if (millis < 0.0) {

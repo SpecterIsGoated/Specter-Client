@@ -109,6 +109,14 @@ public final class AppIcons {
       r.fill(IconRaster.circle(0.70F, 0.54F, 0.025F), 0xFFFFFFFF);
    });
 
+   public static final AppIcon BROWSER = AppIcon.painted("browser", r -> {
+      tile(r, 0xFF38BDF8, 0xFF1D4ED8);
+      IconRaster.Sdf ring = IconRaster.ring(0.5F, 0.5F, 0.255F, 0.05F);
+      IconRaster.Sdf meridian = IconRaster.subtract(IconRaster.box(0.5F, 0.5F, 0.115F, 0.255F, 0.115F), IconRaster.box(0.5F, 0.5F, 0.065F, 0.205F, 0.065F));
+      IconRaster.Sdf equator = IconRaster.box(0.5F, 0.5F, 0.25F, 0.024F, 0.0F);
+      glyph(r, IconRaster.union(ring, meridian, equator));
+   });
+
    public static final AppIcon CHAT = AppIcon.painted("chat", r -> {
       tile(r, 0xFF4ADE80, 0xFF15803D);
       glyph(r, IconRaster.union(IconRaster.box(0.5F, 0.46F, 0.28F, 0.2F, 0.18F), IconRaster.polygon(0.32F, 0.58F, 0.46F, 0.64F, 0.28F, 0.80F)));

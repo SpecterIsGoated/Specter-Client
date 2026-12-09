@@ -1,6 +1,8 @@
 package com.jfant.specter.modules;
 
+import com.jfant.specter.render.EntityIndex;
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.events.world.TickEvent;
@@ -12,8 +14,13 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.notify.Alerts;
+import com.jfant.specter.webhook.Webhook;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.jfant.specter.core.utils.render.color.Color;
 import com.jfant.specter.core.utils.render.color.SettingColor;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -37,26 +44,19 @@ public class StasisFinder extends Module {
    private static final int STILL_TICKS = 40;
    private static final double STILL_MOVE_SQ = 4.0E-4;
    private static final double TRACKED = 48.0;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> stillWater = this.sgGeneral
       .add(
          new BoolSetting.Builder()
-            .name("still-in-water")
+            .name("water-stasis")
             .description("Also count a pearl that has sat still in water for 2 seconds, not just one in a soul sand bubble column.")
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> chat = this.sgGeneral
-      .add(
-         new BoolSetting.Builder()
-            .name("chat")
-            .description("Say in chat where each stasis pearl is, who threw it, and when one gets used. Only you see it.")
-            .defaultValue(true)
-            .build()
-      );
-   private final Setting<Boolean> sound = this.sgGeneral
-      .add(new BoolSetting.Builder().name("sound").description("Play a pling when one is found. Only you hear it.").defaultValue(true).build());
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, "Stasis Finder", false);
    private final Setting<Integer> forgetDistance = this.sgGeneral
       .add(
          new IntSetting.Builder()
@@ -79,12 +79,15 @@ public class StasisFinder extends Module {
             .sliderRange(0.0, 384.0)
             .build()
       );
-   private final Setting<Double> beamWidth = this.sgRender
+   private final Setting<Double> beamWidth = this.sgAdvanced
       .add(new DoubleSetting.Builder().name("beam-width").description("How thick the beam is.").defaultValue(0.4).min(0.05).sliderRange(0.1, 2.0).build());
    private final Map<Integer, StasisFinder.Found> found = new LinkedHashMap<>();
    private final Map<Integer, StasisFinder.Still> watching = new HashMap<>();
+   private final IntOpenHashSet present = new IntOpenHashSet();
    private final Color lineColor = new Color();
    private ClientLevel lastWorld;
+
+   private final EspStyle espStyle = new EspStyle(this.sgRender);
 
    public StasisFinder() {
       super(
@@ -92,6 +95,8 @@ public class StasisFinder extends Module {
          "stasis-finder",
          "Finds ender pearls held in stasis chambers (someone's teleport home) and marks them with a beam. Sends nothing."
       );
+      this.settings.alias("still-in-water", "water-stasis");
+      this.alerts.migrate("chat", null);
    }
 
    @Override
@@ -121,11 +126,12 @@ public class StasisFinder extends Module {
             this.lastWorld = this.mc.level;
          }
 
-         Map<Integer, Boolean> present = new HashMap<>();
+         IntOpenHashSet present = this.present;
+         present.clear();
 
-         for (Entity e : this.mc.level.entitiesForRendering()) {
-            if (e instanceof ThrownEnderpearl pearl && !pearl.isRemoved()) {
-               present.put(pearl.getId(), Boolean.TRUE);
+         for (ThrownEnderpearl pearl : EntityIndex.pearls(this.mc)) {
+            if (!pearl.isRemoved()) {
+               present.add(pearl.getId());
                StasisFinder.Found f = this.found.get(pearl.getId());
                if (f != null) {
                   f.pos = pearl.position();
@@ -138,17 +144,17 @@ public class StasisFinder extends Module {
             }
          }
 
-         this.watching.keySet().removeIf(id -> !present.containsKey(id));
+         this.watching.keySet().removeIf(id -> !present.contains(id.intValue()));
          Vec3 me = this.mc.player.position();
          double forgetSq = (double)this.forgetDistance.get().intValue() * this.forgetDistance.get().intValue();
          Iterator<Entry<Integer, StasisFinder.Found>> it = this.found.entrySet().iterator();
 
          while (it.hasNext()) {
             StasisFinder.Found f = it.next().getValue();
-            if (!present.containsKey(f.id)) {
+            if (!present.contains(f.id)) {
                double distSq = f.pos.distanceToSqr(me);
                if (distSq < 2304.0 && this.mc.level.getChunkSource().hasChunk((int)Math.floor(f.pos.x) >> 4, (int)Math.floor(f.pos.z) >> 4)) {
-                  if (this.chat.get()) {
+                  if (this.alerts.chat()) {
                      this.info("%s", new Object[]{"Stasis pearl at " + where(f.pos) + (f.owner != null ? " (" + f.owner + ")" : "") + " was used."});
                   }
 
@@ -190,24 +196,15 @@ public class StasisFinder extends Module {
       StasisFinder.Found f = new StasisFinder.Found(pearl.getId(), pearl.position(), ownerName(pearl));
       this.found.put(f.id, f);
       this.watching.remove(f.id);
-      if (this.sound.get()) {
-         this.mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.6F, 1.0F));
-      }
-
-      if (this.chat.get()) {
-         this.info(
-            "%s",
-            new Object[]{
-               "Stasis pearl at "
-                  + where(f.pos)
-                  + ", "
-                  + Math.round(Math.sqrt(f.pos.distanceToSqr(this.mc.player.position())))
-                  + " blocks away"
-                  + (f.owner != null ? " - thrown by " + f.owner : "")
-                  + "."
-            }
-         );
-      }
+      String text = "Stasis pearl at "
+         + where(f.pos)
+         + ", "
+         + Math.round(Math.sqrt(f.pos.distanceToSqr(this.mc.player.position())))
+         + " blocks away"
+         + (f.owner != null ? " - thrown by " + f.owner : "")
+         + ".";
+      this.alerts.send(new ItemStack(Items.ENDER_PEARL), "Stasis pearl", text);
+      this.alerts.webhook(new Webhook.Embed("Stasis pearl", text, Webhook.BLUE).context());
    }
 
    private static String ownerName(ThrownEnderpearl pearl) {
@@ -230,7 +227,8 @@ public class StasisFinder extends Module {
             double x = f.pos.x;
             double y = f.pos.y;
             double z = f.pos.z;
-            event.renderer.box(x - 0.2, y - 0.2, z - 0.2, x + 0.2, y + 0.2, z + 0.2, c, this.lineColor, ShapeMode.Both, 0);
+            this.espStyle.colours(c, this.lineColor, this.mc.player.distanceToSqr(x, y, z));
+            event.renderer.box(x - 0.2, y - 0.2, z - 0.2, x + 0.2, y + 0.2, z + 0.2, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
             if (height > 0.0) {
                event.renderer.box(x - half, y + 0.2, z - half, x + half, y + height, z + half, c, this.lineColor, ShapeMode.Sides, 0);
             }

@@ -19,6 +19,7 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.notify.Alerts;
 import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.core.utils.render.RenderUtils;
 import com.jfant.specter.core.utils.render.color.Color;
@@ -101,12 +102,14 @@ public class PrimeChunkFinder extends Module {
    private static final int ORE_LIGHT = 9;
    private static final int[] NO_CELLS = new int[0];
    private static final long[] NO_ORES = new long[0];
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Signals");
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> watchLight = this.sgGeneral
       .add(
          new BoolSetting.Builder()
-            .name("light")
+            .name("block-light")
             .description("Count underground light changes: a lamp, torch or glowstone put down.")
             .defaultValue(true)
             .build()
@@ -127,7 +130,7 @@ public class PrimeChunkFinder extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> maxY = this.sgGeneral
+   private final Setting<Integer> maxY = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-y")
@@ -154,19 +157,14 @@ public class PrimeChunkFinder extends Module {
             .sliderRange(1, 20)
             .build()
       );
-   private final Setting<Boolean> chat = this.sgGeneral
-      .add(new BoolSetting.Builder().name("chat").description("Say in chat when an area is found.").defaultValue(true).build());
-   private final Setting<Boolean> popup = this.sgGeneral
-      .add(new BoolSetting.Builder().name("popup").description("Show a pop-up for each area found.").defaultValue(true).build());
-   private final Setting<Boolean> sound = this.sgGeneral
-      .add(new BoolSetting.Builder().name("sound").description("Play a bell with the pop-up.").defaultValue(true).visible(this.popup::get).build());
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Prime Chunk Finder", false);
    private final Setting<SettingColor> chunkColor = this.sgRender
       .add(new ColorSetting.Builder().name("chunk-color").description("The colour of flagged chunks.").defaultValue(new SettingColor(0, 255, 90, 80)).build());
-   private final Setting<Boolean> labels = this.sgRender
+   private final Setting<Boolean> labels = this.sgAdvanced
       .add(new BoolSetting.Builder().name("labels").description("Label each place: what was seen there and how long ago.").defaultValue(true).build());
    private final Setting<Boolean> tracers = this.sgRender
       .add(new BoolSetting.Builder().name("tracers").description("Draw a line from you to each flagged place.").defaultValue(true).build());
-   private final Setting<Integer> fixedY = this.sgRender
+   private final Setting<Integer> fixedY = this.sgAdvanced
       .add(new IntSetting.Builder().name("y").description("The height the overlay is drawn at.").defaultValue(63).sliderRange(-64, 320).build());
    private final Setting<Integer> renderDistance = this.sgRender
       .add(
@@ -195,6 +193,32 @@ public class PrimeChunkFinder extends Module {
    private long ownRadiusChunk = -9223372036854775808L;
    private long quietUntil;
    private long[] shown = new long[0];
+   private int shownFlaggedSize = -1;
+
+   /** Keeps the light baselines under a memory budget as well as an entry count (a tall world makes each entry big). */
+   private void trimBaselines() {
+      long budget = 96L * 1024L * 1024L;
+      long total = bytes(this.baselines) + bytes(this.skyBaselines);
+      while (total > budget && (!this.baselines.isEmpty() || !this.skyBaselines.isEmpty())) {
+         Long2ObjectLinkedOpenHashMap<byte[][]> from = this.baselines.size() >= this.skyBaselines.size() ? this.baselines : this.skyBaselines;
+         byte[][] dropped = from.removeFirst();
+         total -= sizeOf(dropped);
+      }
+   }
+
+   private static long bytes(Long2ObjectLinkedOpenHashMap<byte[][]> map) {
+      long n = 0L;
+      for (byte[][] entry : map.values()) n += sizeOf(entry);
+      return n;
+   }
+
+   private static long sizeOf(byte[][] entry) {
+      long n = 0L;
+      if (entry != null) {
+         for (byte[] b : entry) if (b != null) n += b.length;
+      }
+      return n;
+   }
    private long[] lastShown;
    private int lastChunkX = -2147483648;
    private int lastChunkZ = -2147483648;
@@ -231,6 +255,8 @@ public class PrimeChunkFinder extends Module {
          "prime-chunk-finder",
          "Finds areas where light or redstone keeps changing below y 0 - a lamp or a machine somebody put down."
       );
+      this.settings.alias("light", "block-light");
+      this.alerts.migrate("chat", "popup");
    }
 
    @Override
@@ -1001,13 +1027,7 @@ public class PrimeChunkFinder extends Module {
    }
 
    private void tell(Item icon, String title, String popupText, String chatText) {
-      if (this.chat.get()) {
-         this.info("%s", new Object[]{chatText});
-      }
-
-      if (this.popup.get()) {
-         BypassToast.addOrUpdate(new ItemStack(icon), title, Component.literal(popupText), this.sound.get());
-      }
+      this.alerts.send(new ItemStack(icon), title, popupText, chatText);
    }
 
    @EventHandler
@@ -1076,6 +1096,10 @@ public class PrimeChunkFinder extends Module {
             this.skyBaselines.removeFirst();
          }
 
+         if (this.ticks % 100 == 0) {
+            this.trimBaselines();
+         }
+
          if (this.ticks % 20 == 0) {
             long now = System.currentTimeMillis();
             if (!this.goneLamps.isEmpty()) {
@@ -1088,17 +1112,23 @@ public class PrimeChunkFinder extends Module {
          }
 
          this.ticks++;
-         LongArrayList loaded = new LongArrayList(this.flagged.size());
-         LongListIterator var19 = this.flagged.iterator();
+         // The loaded subset of the flagged chunks hardly ever changes: refresh it twice a second or when the flagged
+         // set changes size, instead of building a list and an array every tick.
+         if (this.ticks % 10 == 0 || this.flagged.size() != this.shownFlaggedSize) {
+            this.shownFlaggedSize = this.flagged.size();
+            LongArrayList loaded = new LongArrayList(this.shownFlaggedSize);
+            LongListIterator var19 = this.flagged.iterator();
 
-         while (var19.hasNext()) {
-            long keyx = (Long)var19.next();
-            if (this.mc.level.getChunkSource().getChunkNow(ChunkPos.getX(keyx), ChunkPos.getZ(keyx)) != null) {
-               loaded.add(keyx);
+            while (var19.hasNext()) {
+               long keyx = (Long)var19.next();
+               if (this.mc.level.getChunkSource().getChunkNow(ChunkPos.getX(keyx), ChunkPos.getZ(keyx)) != null) {
+                  loaded.add(keyx);
+               }
             }
+
+            this.shown = loaded.toLongArray();
          }
 
-         this.shown = loaded.toLongArray();
          if (this.ticks % 10 == 0) {
             this.labelChunks.clear();
             LongArrayList sorted = new LongArrayList(this.shown);

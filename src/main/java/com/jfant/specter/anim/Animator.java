@@ -9,6 +9,14 @@ public final class Animator {
    private static final double SWEEP_EVERY = 2.0;
    private static final Map<Animator.Key, Animator.Entry> entries = new HashMap<>();
    private static double lastSweep;
+   /** Reused for lookups so a frame of hovers and toggles allocates no keys (render thread only; never stored). */
+   private static final Animator.Key PROBE = new Animator.Key(null, null);
+
+   private static Animator.Key probe(Object owner, Object slot) {
+      PROBE.owner = owner;
+      PROBE.slot = slot;
+      return PROBE;
+   }
 
    private Animator() {
    }
@@ -53,7 +61,9 @@ public final class Animator {
    }
 
    public static boolean known(Object owner, Object slot) {
-      return entries.containsKey(new Animator.Key(owner, slot));
+      boolean known = entries.containsKey(probe(owner, slot));
+      PROBE.owner = null;
+      return known;
    }
 
    public static void fire(Object owner, Object slot, Spec spec) {
@@ -63,7 +73,8 @@ public final class Animator {
    }
 
    public static float pulse(Object owner, Object slot) {
-      Animator.Entry entry = entries.get(new Animator.Key(owner, slot));
+      Animator.Entry entry = entries.get(probe(owner, slot));
+      PROBE.owner = null;
       if (entry != null && entry.tween != null) {
          entry.touched = Motion.now();
          return entry.tween.getF();
@@ -77,7 +88,13 @@ public final class Animator {
    }
 
    private static Animator.Entry entry(Object owner, Object slot) {
-      Animator.Entry entry = entries.computeIfAbsent(new Animator.Key(owner, slot), k -> new Animator.Entry());
+      Animator.Entry entry = entries.get(probe(owner, slot));
+      PROBE.owner = null;
+      if (entry == null) {
+         entry = new Animator.Entry();
+         entries.put(new Animator.Key(owner, slot), entry);
+      }
+
       entry.touched = Motion.now();
       return entry;
    }
@@ -111,7 +128,15 @@ public final class Animator {
       double touched;
    }
 
-   private record Key(Object owner, Object slot) {
+   private static final class Key {
+      Object owner;
+      Object slot;
+
+      Key(Object owner, Object slot) {
+         this.owner = owner;
+         this.slot = slot;
+      }
+
       @Override
       public boolean equals(Object o) {
          return o instanceof Animator.Key k && same(this.owner, k.owner) && this.slot.equals(k.slot);

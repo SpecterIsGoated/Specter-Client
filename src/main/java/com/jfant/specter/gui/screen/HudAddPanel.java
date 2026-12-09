@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.jfant.specter.SpecterClientAddon;
 import com.jfant.specter.core.SpecterCore;
@@ -174,12 +175,12 @@ public final class HudAddPanel extends Screen {
       HudEditorScreen.renderElements(ctx);
       Utils.scaledProjection();
       PurpleCard.card(ctx, this.wx, this.wy, this.wx + this.ww, this.wy + this.wh);
-      PurpleCard.fillRounded(ctx, this.wx + 3, this.wy + 3, this.wx + this.ww - 3, this.wy + 26 - 2, 3, 15, 2024816864, 812658592);
-      Ui.text(ctx, "ADD HUD ELEMENT", this.wx + 12, Ui.textY(this.wy + 3, 21), -37177);
+      PurpleCard.fillRounded(ctx, this.wx + 3, this.wy + 3, this.wx + this.ww - 3, this.wy + 26 - 2, 3, 15, Pal.a(Pal.buttonHover, 0x78), Pal.a(Pal.buttonTop, 0x30));
+      Ui.text(ctx, "ADD HUD ELEMENT", this.wx + 12, Ui.textY(this.wy + 3, 21), Pal.accent);
       this.search.render(ctx, this.wx + 6, this.wy + 26 + 2, this.ww - 12, 16);
       int listHeight = this.listBottom - this.listTop;
-      PurpleCard.fillRounded(ctx, this.wx + 4, this.listTop, this.wx + this.ww - 4, this.listBottom, 3, 15, 1343358752, 1343358752);
-      PurpleCard.strokeRounded(ctx, this.wx + 4, this.listTop, this.wx + this.ww - 4, this.listBottom, 3, 1886408608, 1886408608);
+      PurpleCard.fillRounded(ctx, this.wx + 4, this.listTop, this.wx + this.ww - 4, this.listBottom, 3, 15, Pal.a(Pal.mix(Pal.field, Pal.inset, 0.5F), 0x50), Pal.a(Pal.mix(Pal.field, Pal.inset, 0.5F), 0x50));
+      PurpleCard.strokeRounded(ctx, this.wx + 4, this.listTop, this.wx + this.ww - 4, this.listBottom, 3, Pal.a(Pal.mix(Pal.border, Pal.buttonTop, 0.5F), 0x70), Pal.a(Pal.mix(Pal.border, Pal.buttonTop, 0.5F), 0x70));
       List<HudAddPanel.Row> rows = this.rows();
       this.scroll.size(listHeight - 6, rows.size() * 20);
       int origin = this.listTop + 3 - this.scroll.offset();
@@ -193,9 +194,9 @@ public final class HudAddPanel extends Screen {
          int ry = origin + i * 20;
          if (ry + 18 >= this.listTop && ry <= this.listBottom) {
             if (row.header() != null) {
-               Ui.text(ctx, row.header(), rx + 2, Ui.textY(ry, 18), -1065473);
+               Ui.text(ctx, row.header(), rx + 2, Ui.textY(ry, 18), Pal.title);
                int lineStart = rx + 6 + Ui.width(row.header());
-               Ui.fill(ctx, lineStart, ry + 9, rx + rw, ry + 9 + 1, 1440926975);
+               Ui.fill(ctx, lineStart, ry + 9, rx + rw, ry + 9 + 1, Pal.divider);
             } else {
                int indent = row.indent() ? 12 : 0;
                boolean hover = over && Ui.in(mouseX, mouseY, rx, ry, rw, 18);
@@ -209,8 +210,8 @@ public final class HudAddPanel extends Screen {
                   mark = this.open.contains(info) ? "v" : ">";
                }
 
-               Ui.text(ctx, Ui.fit(row.title(), rw - 10 - indent - 12), rx + 6 + indent, Ui.textY(ry, 18), hover ? -1 : -1911561);
-               Ui.textRight(ctx, mark, rx + rw - 5, Ui.textY(ry, 18), hover ? -37177 : -4149795);
+               Ui.text(ctx, Ui.fit(row.title(), rw - 10 - indent - 12), rx + 6 + indent, Ui.textY(ry, 18), hover ? -1 : Pal.text);
+               Ui.textRight(ctx, mark, rx + rw - 5, Ui.textY(ry, 18), hover ? Pal.accent : Pal.textDim);
             }
          }
       }
@@ -218,11 +219,11 @@ public final class HudAddPanel extends Screen {
       ctx.disableScissor();
       this.scroll.bar(ctx, this.wx + this.ww - 4, this.listTop + 3, listHeight - 6);
       if (rows.isEmpty()) {
-         Ui.text(ctx, this.search.text.isBlank() ? "Every card is on the HUD already." : "Nothing matches.", this.wx + 14, this.listTop + 8, -4149795);
+         Ui.text(ctx, this.search.text.isBlank() ? "Every card is on the HUD already." : "Nothing matches.", this.wx + 14, this.listTop + 8, Pal.textDim);
       }
 
       if (!Ui.hint.isEmpty()) {
-         Ui.text(ctx, Ui.fit(Ui.hint, this.ww - 20), this.wx + 10, Ui.textY(this.statusTop, 12), -4149795);
+         Ui.text(ctx, Ui.fit(Ui.hint, this.ww - 20), this.wx + 10, Ui.textY(this.statusTop, 12), Pal.textDim);
       }
    }
 

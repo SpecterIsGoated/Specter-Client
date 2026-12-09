@@ -15,6 +15,7 @@ import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.utils.misc.Keybind;
 import com.jfant.specter.core.utils.misc.input.Input;
+import com.jfant.specter.pvp.AimArbiter;
 import com.jfant.specter.pvp.AimMath;
 import com.jfant.specter.pvp.Melee;
 import com.jfant.specter.pvp.Targets;
@@ -38,7 +39,6 @@ public class Aimbot extends Module {
    private static final double TRACK_CAP = 720.0;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgAim = this.settings.createGroup("Aim");
-   private final SettingGroup sgTargets = this.settings.createGroup("Targets");
    private final Setting<Aimbot.Activation> activation = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("activation"))
@@ -83,7 +83,7 @@ public class Aimbot extends Module {
       .add(
          new DoubleSetting.Builder()
             .name("speed")
-            .description("How fast it turns onto a target and tracks it. 1 = a quick player, 2 = very fast, 3+ = inhuman.")
+            .description("How fast it turns onto a target and tracks it. 1 = a quick player, 2 = very fast, 3+ = inhuman. With human aim off this is the hard-lock turn speed (1 = 300 degrees a second).")
             .defaultValue(1.3)
             .range(0.3, 4.0)
             .sliderRange(0.3, 4.0)
@@ -98,17 +98,6 @@ public class Aimbot extends Module {
             .range(0, 500)
             .sliderRange(0, 400)
             .visible(this.human::get)
-            .build()
-      );
-   private final Setting<Double> maxSpeed = this.sgAim
-      .add(
-         new DoubleSetting.Builder()
-            .name("max-speed")
-            .description("Without human aim: the fastest it turns, degrees a second.")
-            .defaultValue(400.0)
-            .range(30.0, 1800.0)
-            .sliderRange(30.0, 1800.0)
-            .visible(() -> !this.human.get())
             .build()
       );
    private final Setting<Aimbot.AimPoint> aimPoint = this.sgAim
@@ -126,10 +115,6 @@ public class Aimbot extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> players = this.sgTargets
-      .add(new BoolSetting.Builder().name("players").description("Lock onto players (never ones on your friends list).").defaultValue(true).build());
-   private final Setting<Boolean> hostiles = this.sgTargets
-      .add(new BoolSetting.Builder().name("hostiles").description("Lock onto hostile mobs.").defaultValue(false).build());
    private final Random random = new Random();
    private HumanAim hand;
    private double handSpeed = -1.0;
@@ -140,6 +125,7 @@ public class Aimbot extends Module {
    private long startAt;
    private long lastSeen;
    private long lastFrame;
+   private long nextScan;
    private double lastCenterYaw = 0.0 / 0.0;
    private double lastCenterPitch;
    private double carryYaw;
@@ -151,6 +137,14 @@ public class Aimbot extends Module {
    private double goalY = 0.5;
    private double goalZ = 0.5;
    private long nextGoalAt;
+
+   // Targets moved to the Combat page; max-speed is now the same speed slider (degrees a second = speed x 300)
+   {
+      this.settings.removed("players", "hostiles");
+      this.settings.legacy("max-speed", tag -> {
+         if (!this.human.get()) this.speed.set(Math.max(0.3, Math.min(4.0, tag.getDoubleOr("value", 400.0) / 300.0)));
+      });
+   }
 
    public Aimbot() {
       super(
@@ -203,6 +197,8 @@ public class Aimbot extends Module {
       if (player != null
          && this.mc.level != null
          && this.mc.gui.screen() == null
+         && !player.isUsingItem()
+         && !AimArbiter.denied(AimArbiter.Priority.AIMBOT)
          && GhostFreecam.on() == null
          && GhostFreelook.on() == null
          && this.engaged()
@@ -227,6 +223,7 @@ public class Aimbot extends Module {
             this.nextGoalAt = now;
          }
 
+         if (this.target != null) AimArbiter.engage(AimArbiter.Priority.AIMBOT);
          if (this.target != null && now >= this.startAt) {
             AABB box = AimAssist.lerpedBox(this.target, delta);
             Vec3 look = player.getViewVector(delta);
@@ -237,7 +234,7 @@ public class Aimbot extends Module {
             double errPitch = this.vertical.get() ? want[1] - player.getXRot() : 0.0;
             double error = Math.hypot(errYaw, errPitch);
             if (!this.human.get()) {
-               double cap = this.maxSpeed.get() * seconds;
+               double cap = this.speed.get() * 300.0 * seconds;
                this.turn(Mth.clamp(errYaw, -cap, cap), Mth.clamp(errPitch, -cap, cap));
                this.lastCenterYaw = center[0];
                this.lastCenterPitch = center[1];
@@ -278,6 +275,7 @@ public class Aimbot extends Module {
             }
          }
       } else {
+         AimArbiter.disengage(AimArbiter.Priority.AIMBOT);
          if (this.target != null) {
             this.release();
          }
@@ -358,7 +356,7 @@ public class Aimbot extends Module {
       if (this.target != null
          && this.target.isAlive()
          && !this.target.isRemoved()
-         && Targets.fightable(this.target, this.players.get(), this.hostiles.get())
+         && Targets.fightable(this.target)
          && eye.distanceTo(this.target.getBoundingBox().getCenter()) <= this.range.get() + 1.0) {
          if (player.hasLineOfSight(this.target)) {
             this.lastSeen = now;
@@ -369,22 +367,25 @@ public class Aimbot extends Module {
          }
       }
 
+      if (now < this.nextScan) return null;
+      this.nextScan = now + 50_000_000L; // look for a new target 20 times a second, not every frame
       double half = this.fov.get() / 2.0;
       LivingEntity best = null;
-      double bestAngle = 1.7976931348623157E308;
+      double bestRank = 1.7976931348623157E308;
 
       for (Entity entity : this.mc.level.entitiesForRendering()) {
          if (entity instanceof LivingEntity living
             && living != player
             && living.isAlive()
-            && Targets.fightable(living, this.players.get(), this.hostiles.get())
+            && Targets.fightable(living)
             && !(eye.distanceTo(living.getBoundingBox().getCenter()) > this.range.get() + 1.0)
             && player.hasLineOfSight(living)) {
             double[] want = HumanAim.rotationTo(eye, AimAssist.lerpedBox(living, delta).getCenter());
             double angle = Math.hypot(AimMath.wrap(player.getYRot(), want[0]), want[1] - player.getXRot());
-            if (angle <= half && angle < bestAngle) {
+            double rank = Targets.rank(living, angle, eye.distanceTo(living.getBoundingBox().getCenter()));
+            if (angle <= half && rank < bestRank) {
                best = living;
-               bestAngle = angle;
+               bestRank = rank;
             }
          }
       }

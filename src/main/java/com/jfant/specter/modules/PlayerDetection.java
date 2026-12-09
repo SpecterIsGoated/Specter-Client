@@ -54,11 +54,11 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 public class PlayerDetection extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Look");
    private final SettingGroup sgColors = this.settings.createGroup("Colors");
    private final SettingGroup sgSkeleton = this.settings.createGroup("Skeleton");
    private final SettingGroup sgDetection = this.settings.createGroup("Detection");
-   private final SettingGroup sgWebhook = this.settings.createGroup("Webhook");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<PlayerDetection.Mode> mode = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("mode"))
@@ -66,14 +66,14 @@ public class PlayerDetection extends Module {
                .defaultValue(PlayerDetection.Mode.Box))
             .build()
       );
-   private final Setting<ShapeMode> shapeMode = this.sgGeneral
+   private final Setting<ShapeMode> shapeMode = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("shape-mode"))
                   .description("How the shapes are rendered."))
                .defaultValue(ShapeMode.Both))
             .build()
       );
-   private final Setting<Double> fillOpacity = this.sgGeneral
+   private final Setting<Double> fillOpacity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("fill-opacity")
@@ -83,10 +83,10 @@ public class PlayerDetection extends Module {
             .sliderMax(1.0)
             .build()
       );
-   private final Setting<Double> fadeDistance = this.sgGeneral
+   private final Setting<Double> fadeDistance = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
-            .name("fade-distance")
+            .name("close-fade")
             .description("The distance from a player where the color begins to fade.")
             .defaultValue(3.0)
             .min(0.0)
@@ -103,7 +103,7 @@ public class PlayerDetection extends Module {
       );
    private final Setting<Boolean> invisible = this.sgColors
       .add(new BoolSetting.Builder().name("invisible-players").description("Draw invisible players in their own color.").defaultValue(true).build());
-   private final Setting<SettingColor> invisibleColor = this.sgColors
+   private final Setting<SettingColor> invisibleColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("invisible-color")
@@ -152,7 +152,7 @@ public class PlayerDetection extends Module {
             .visible(this.tracer::get)
             .build()
       );
-   private final Setting<Integer> tracerWidth = this.sgTracer
+   private final Setting<Integer> tracerWidth = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("tracer-width")
@@ -170,20 +170,20 @@ public class PlayerDetection extends Module {
                .defaultValue(PlayerDetection.Notify.Both))
             .build()
       );
-   private final Setting<Boolean> sound = this.sgDetection
+   private final Setting<Boolean> sound = this.sgAdvanced
       .add(new BoolSetting.Builder().name("sound").description("Play a sound when a player shows up. Only you hear it.").defaultValue(true).build());
    private final Setting<List<Module>> modulesToToggle = this.sgDetection
       .add(
          new ModuleListSetting.Builder()
-            .name("modules-to-toggle")
+            .name("turn-off-modules")
             .description("Modules to switch (on to off, or off to on) the moment a player shows up - once for the visit, not again for every extra player.")
             .build()
       );
    private final Setting<List<String>> whitelist = this.sgDetection
-      .add(new StringListSetting.Builder().name("user-whitelist").description("Player names that are never announced. Case does not matter.").build());
+      .add(new StringListSetting.Builder().name("ignored-players").description("Player names that are never announced. Case does not matter.").build());
    private final Setting<Boolean> ignoreFriends = this.sgDetection
       .add(new BoolSetting.Builder().name("ignore-friends").description("Do not announce players on your friends list.").defaultValue(true).build());
-   private final Setting<Integer> repeatDelay = this.sgDetection
+   private final Setting<Integer> repeatDelay = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("repeat-delay")
@@ -195,7 +195,7 @@ public class PlayerDetection extends Module {
             .sliderRange(0, 300)
             .build()
       );
-   private final WebhookSettings webhook = new WebhookSettings(this.sgWebhook, "Player Detection");
+   private final WebhookSettings webhook = new WebhookSettings(this.sgAdvanced, "Player Detection");
    private static final float PLAYER_SCALE = 0.9375F;
    private static final float MODEL_DROP = 1.501F;
    private final Map<String, Long> lastSeen = new HashMap<>();
@@ -217,6 +217,11 @@ public class PlayerDetection extends Module {
    private final Quaternionf partRotation = new Quaternionf();
    private final Vector3f a = new Vector3f();
    private final Vector3f b = new Vector3f();
+
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("fade-distance", "close-fade").alias("modules-to-toggle", "turn-off-modules").alias("user-whitelist", "ignored-players");
+   }
 
    public PlayerDetection() {
       super(
@@ -263,7 +268,7 @@ public class PlayerDetection extends Module {
          for (Player player : this.mc.level.players()) {
             if (player != this.mc.player && !player.isRemoved() && !(player instanceof FakePlayerEntity) && !this.ignored(player)) {
                anyone = true;
-               String key = player.getGameProfile().name().toLowerCase(Locale.ROOT);
+               String key = this.key(player);
                Long before = this.lastSeen.put(key, now);
                this.presentNow.add(key);
                if (!this.present.contains(key) && (before == null || now - before > gap)) {
@@ -297,19 +302,38 @@ public class PlayerDetection extends Module {
       }
    }
 
+   private final java.util.Map<java.util.UUID, String> keys = new HashMap<>();
+   private Set<String> whitelistLower = new HashSet<>();
+   private List<String> whitelistSrc;
+   private int whitelistSize = -1;
+
+   /** Lower-case name, built once per player instead of every tick and frame. */
+   private String key(Player player) {
+      String key = this.keys.get(player.getUUID());
+      if (key == null) {
+         if (this.keys.size() > 256) this.keys.clear();
+         key = player.getGameProfile().name().toLowerCase(Locale.ROOT);
+         this.keys.put(player.getUUID(), key);
+      }
+      return key;
+   }
+
    private boolean ignored(Player player) {
       if (this.ignoreFriends.get() && Friends.get().isFriend(player)) {
          return true;
       } else {
-         String name = player.getGameProfile().name();
 
-         for (String listed : this.whitelist.get()) {
-            if (listed.trim().equalsIgnoreCase(name)) {
-               return true;
-            }
+         List<String> list = this.whitelist.get();
+         if (list.isEmpty()) return false;
+         if (list != this.whitelistSrc || list.size() != this.whitelistSize) {
+            Set<String> lower = new HashSet<>();
+            for (String listed : list) lower.add(listed.trim().toLowerCase(Locale.ROOT));
+            this.whitelistLower = lower;
+            this.whitelistSrc = list;
+            this.whitelistSize = list.size();
          }
 
-         return false;
+         return this.whitelistLower.contains(this.key(player));
       }
    }
 
@@ -378,7 +402,7 @@ public class PlayerDetection extends Module {
                   this.drawSkeleton(event, player);
                }
 
-               if (this.tracer.get() && this.present.contains(player.getGameProfile().name().toLowerCase(Locale.ROOT))) {
+               if (this.tracer.get() && this.present.contains(this.key(player))) {
                   this.drawTracer(event, player);
                }
             }

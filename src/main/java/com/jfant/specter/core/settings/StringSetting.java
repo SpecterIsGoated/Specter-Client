@@ -16,6 +16,11 @@ public class StringSetting extends Setting<String> {
     public final Class<? extends WTextBox.Renderer> renderer;
     public final CharFilter filter;
     public final boolean wide;
+    /**
+     * When set, the value is a set of these words separated by spaces (or commas when typed by hand), and the GUI
+     * shows one toggle chip per choice instead of a text field. Saved as the same string, so configs stay compatible.
+     */
+    public String[] choices;
 
     public StringSetting(String name, String description, String defaultValue, Consumer<String> onChanged, Consumer<Setting<String>> onModuleActivated, IVisible visible, String placeholder, Class<? extends WTextBox.Renderer> renderer, CharFilter filter, boolean wide) {
         super(name, description, defaultValue, onChanged, onModuleActivated, visible);
@@ -64,6 +69,14 @@ public class StringSetting extends Setting<String> {
             super("");
         }
 
+        private String[] choices;
+
+        /** Shows a multi-select (toggle chips) for these words instead of a text field. */
+        public Builder choices(String... choices) {
+            this.choices = choices;
+            return this;
+        }
+
         public Builder placeholder(String placeholder) {
             this.placeholder = placeholder;
             return this;
@@ -86,7 +99,9 @@ public class StringSetting extends Setting<String> {
 
         @Override
         public StringSetting build() {
-            return new StringSetting(name, description, defaultValue, onChanged, onModuleActivated, visible, placeholder, renderer, filter, wide);
+            StringSetting setting = new StringSetting(name, description, defaultValue, onChanged, onModuleActivated, visible, placeholder, renderer, filter, wide);
+            setting.choices = choices;
+            return setting;
         }
     }
 }

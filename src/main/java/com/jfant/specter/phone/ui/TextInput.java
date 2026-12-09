@@ -35,6 +35,12 @@ public final class TextInput {
       return this.text.isEmpty();
    }
 
+   /** Selects everything, so the next key typed replaces it (like clicking a browser's address bar). */
+   public void selectAll() {
+      this.caret = this.text.length();
+      this.all = !this.text.isEmpty();
+   }
+
    int caret() {
       return this.caret;
    }

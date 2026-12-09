@@ -1,6 +1,13 @@
 package com.jfant.specter.modules;
 
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.core.BlockPos;
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.events.world.BlockUpdateEvent;
@@ -31,7 +38,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 public class HoleEsp extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
    private final Setting<Integer> minDepth = this.sgGeneral
       .add(
@@ -62,6 +69,8 @@ public class HoleEsp extends Module {
    private final Set<Long> dirty = ConcurrentHashMap.newKeySet();
    private ExecutorService worker;
    private int ticks;
+
+   private final EspStyle espStyle = new EspStyle(this.sgRender);
 
    public HoleEsp() {
       super(SpecterClientAddon.ESP, "hole-esp", "Shows long vertical 1x1 and 3x1 shafts, to see if someone already found a base.");
@@ -168,16 +177,17 @@ public class HoleEsp extends Module {
             int bottom = world.getMinY();
             int top = world.getMaxY();
             MutableBlockPos m = new MutableBlockPos();
+            boolean[] active = activeSections(world, chunkX, chunkZ);
 
             for (int x = chunkX << 4; x < (chunkX << 4) + 16; x++) {
                for (int z = chunkZ << 4; z < (chunkZ << 4) + 16; z++) {
                   if (one) {
-                     column(world, found, m, x, z, bottom, top, depth, HoleEsp.Shape.ONE);
+                     column(world, found, m, active, x, z, bottom, top, depth, HoleEsp.Shape.ONE);
                   }
 
                   if (three) {
-                     column(world, found, m, x, z, bottom, top, depth, HoleEsp.Shape.THREE_X);
-                     column(world, found, m, x, z, bottom, top, depth, HoleEsp.Shape.THREE_Z);
+                     column(world, found, m, active, x, z, bottom, top, depth, HoleEsp.Shape.THREE_X);
+                     column(world, found, m, active, x, z, bottom, top, depth, HoleEsp.Shape.THREE_Z);
                   }
                }
             }
@@ -192,11 +202,38 @@ public class HoleEsp extends Module {
       }
    }
 
-   private static void column(ClientLevel world, List<HoleEsp.Shaft> out, MutableBlockPos m, int x, int z, int bottom, int top, int depth, HoleEsp.Shape shape) {
+   /**
+    * Which 16-high sections of the chunk can contain a matching cell. A match needs an open cell with closed neighbours,
+    * so a section that is only air (every neighbour inside the chunk is open) or has nothing walk-through at all can
+    * never match: those are skipped without reading a single block. Most of a world is one of the two.
+    */
+   private static boolean[] activeSections(ClientLevel world, int chunkX, int chunkZ) {
+      int count = world.getSectionsCount();
+      boolean[] active = new boolean[count];
+      ChunkAccess chunk = world.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false);
+      if (chunk == null) return active;
+      LevelChunkSection[] sections = chunk.getSections();
+      for (int i = 0; i < count && i < sections.length; i++) {
+         LevelChunkSection s = sections[i];
+         active[i] = s != null && !s.hasOnlyAir() && s.maybeHas(HoleEsp::walkThrough);
+      }
+      return active;
+   }
+
+   private static boolean walkThrough(BlockState state) {
+      if (state.isAir()) return true;
+      try {
+         return state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+      } catch (RuntimeException e) {
+         return true; // unsure: keep the section
+      }
+   }
+
+   private static void column(ClientLevel world, List<HoleEsp.Shaft> out, MutableBlockPos m, boolean[] active, int x, int z, int bottom, int top, int depth, HoleEsp.Shape shape) {
       int run = 0;
 
       for (int y = bottom; y <= top + 1; y++) {
-         if (y <= top && matches(world, m, x, y, z, shape)) {
+         if (y <= top && active[y - bottom >> 4] && matches(world, m, x, y, z, shape)) {
             run++;
          } else {
             if (run >= depth) {
@@ -255,7 +292,8 @@ public class HoleEsp extends Module {
             int cz = ChunkPos.getZ(entry.getKey());
             if (Math.abs(cx - here.x()) <= view && Math.abs(cz - here.z()) <= view) {
                for (HoleEsp.Shaft s : entry.getValue()) {
-                  event.renderer.box(s.x(), s.minY(), s.z(), s.x() + s.shape().sizeX, s.maxY(), s.z() + s.shape().sizeZ, sides, lines, mode, 0);
+                  this.espStyle.colours(sides, lines, this.mc.player.distanceToSqr(s.x() + 0.5, s.minY(), s.z() + 0.5));
+                  event.renderer.box(s.x(), s.minY(), s.z(), s.x() + s.shape().sizeX, s.maxY(), s.z() + s.shape().sizeZ, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(mode), 0);
                }
             }
          }

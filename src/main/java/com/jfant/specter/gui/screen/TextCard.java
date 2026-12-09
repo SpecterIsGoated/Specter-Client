@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.settings.StringSetting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -30,7 +31,7 @@ final class TextCard extends Card {
          this.field.setText(this.setting.get());
       }
 
-      Ui.text(ctx, Ui.fit(this.label, this.w - 12), this.x + 6, this.y + 4, -1911561);
+      Ui.text(ctx, Ui.fit(this.label, this.w - 12), this.x + 6, this.y + 4, Pal.text);
       this.field.render(ctx, this.x + 5, this.y + 15, this.w - 10, 13);
    }
 

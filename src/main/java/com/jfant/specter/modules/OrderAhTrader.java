@@ -28,9 +28,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 public class OrderAhTrader extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Listing");
    private final SettingGroup sgRestock = this.settings.createGroup("Restock");
-   private final SettingGroup sgTiming = this.settings.createGroup("Timing");
+   private final SettingGroup sgTiming = this.settings.createGroup("Timing", false);
    private final Setting<Item> item = this.sgGeneral
       .add(new ItemSetting.Builder().name("item").description("The item to sell.").defaultValue(Items.BARREL).build());
    private final Setting<String> enchants = this.sgGeneral
@@ -125,11 +125,11 @@ public class OrderAhTrader extends Module {
             .sliderRange(5, 300)
             .build()
       );
-   private final Setting<Integer> perListing = this.sgTiming
+   private final Setting<Integer> perListing = this.sgGeneral
       .add(
          new IntSetting.Builder().name("items-per-listing").description("How many items go in one listing.").defaultValue(1).min(1).sliderRange(1, 64).build()
       );
-   private final Setting<Integer> maxListings = this.sgTiming
+   private final Setting<Integer> maxListings = this.sgGeneral
       .add(
          new IntSetting.Builder().name("max-listings").description("The most listings to have up at once.").defaultValue(25).min(1).sliderRange(1, 50).build()
       );

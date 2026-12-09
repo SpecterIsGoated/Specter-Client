@@ -24,6 +24,23 @@ public class Category {
         this(name, null);
     }
 
+    private ItemStack cachedIcon;
+
+    /**
+     * The icon for drawing, or EMPTY while item components are not bound yet (the GUI can be open over the title
+     * screen during a resource reload, when building an ItemStack throws "Components not bound yet"). Built once.
+     */
+    public ItemStack iconSafe() {
+        if (cachedIcon != null) return cachedIcon;
+        try {
+            ItemStack stack = icon.get();
+            cachedIcon = stack == null ? ItemStack.EMPTY : stack;
+            return cachedIcon;
+        } catch (RuntimeException notReady) {
+            return ItemStack.EMPTY;
+        }
+    }
+
     @Override
     public String toString() {
         return name;

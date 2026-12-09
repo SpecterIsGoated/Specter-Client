@@ -86,11 +86,6 @@ public final class PhoneScreen extends Screen {
       DonutPhone m = PhoneOS.module();
       boolean typing = os.input().typing();
       if (!typing && m != null) {
-         // the chat key again: regular chat (opened next tick, so the typed letter doesn't land in the chat box)
-         if (m.chatKeyTwice() && this.minecraft.options.keyChat.matches(event)) {
-            m.requestChat();
-            return true;
-         }
          if (m.openKeyMatches(event)) {
             os.close();
             return true;
@@ -98,6 +93,11 @@ public final class PhoneScreen extends Screen {
       }
       os.input().key(event.key(), event.modifiers());
       return true;
+   }
+
+   @Override
+   public boolean keyReleased(KeyEvent event) {
+      return PhoneOS.get().input().keyUp(event.key(), event.modifiers());
    }
 
    /** Drop a PNG/JPG on the game window while the phone is out: it becomes the wallpaper. */

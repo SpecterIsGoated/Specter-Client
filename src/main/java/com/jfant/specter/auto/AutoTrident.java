@@ -20,7 +20,7 @@ import com.jfant.specter.core.utils.misc.Keybind;
 import com.jfant.specter.mixin.auto.LivingEntityFlagsAccessor;
 import com.jfant.specter.notify.Notifications;
 import com.jfant.specter.pvp.Hands;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 import meteordevelopment.orbit.EventHandler;
@@ -262,7 +262,7 @@ public class AutoTrident extends Module {
       this.savedPitch = 0.0 / 0.0;
       this.restoring = false;
       this.state = AutoTrident.State.IDLE;
-      PvpLock.release(this);
+      ActionClaim.release(this);
    }
 
    @Override
@@ -385,11 +385,11 @@ public class AutoTrident extends Module {
 
    private void startUse(LocalPlayer player, long now) {
       InteractionHand use = tridentHand(player);
-      if (use != null && !PvpLock.actedThisTick() && !PvpLock.heldByOther(this) && !player.isUsingItem()) {
+      if (use != null && !ActionClaim.actedThisTick() && !ActionClaim.heldByOther(this) && !player.isUsingItem()) {
          ItemStack stack = player.getItemInHand(use);
          this.riptideShot = isRiptide(player, stack);
          this.mc.gameMode.useItem(player, use);
-         PvpLock.claimTick();
+         ActionClaim.claimTick();
          if (player.isUsingItem() && player.getUsedItemHand() == use) {
             AutoInput.hold(this.mc.options.keyUse, true);
             this.holdingUse = true;

@@ -42,7 +42,8 @@ public class FakeBanScreen extends Module {
    private static final String[] TIME_UNITS = new String[]{" day", " hours", " minutes"};
    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
    private static final SecureRandom RANDOM = new SecureRandom();
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Screen");
+   private final SettingGroup sgTime = this.settings.createGroup("Time Left");
    private final Setting<FakeBanScreen.Screen> screen = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("screen"))
@@ -50,7 +51,7 @@ public class FakeBanScreen extends Module {
                .defaultValue(FakeBanScreen.Screen.Esp))
             .build()
       );
-   private final Setting<Boolean> secondsOnly = this.sgGeneral
+   private final Setting<Boolean> secondsOnly = this.sgTime
       .add(
          new BoolSetting.Builder()
             .name("seconds-only")
@@ -59,7 +60,7 @@ public class FakeBanScreen extends Module {
             .visible(this::tempBan)
             .build()
       );
-   private final Setting<Integer> days = this.sgGeneral
+   private final Setting<Integer> days = this.sgTime
       .add(
          new IntSetting.Builder()
             .name("days")
@@ -70,7 +71,7 @@ public class FakeBanScreen extends Module {
             .visible(() -> this.tempBan() && !this.secondsOnly.get())
             .build()
       );
-   private final Setting<Integer> hours = this.sgGeneral
+   private final Setting<Integer> hours = this.sgTime
       .add(
          new IntSetting.Builder()
             .name("hours")
@@ -81,7 +82,7 @@ public class FakeBanScreen extends Module {
             .visible(() -> this.tempBan() && !this.secondsOnly.get())
             .build()
       );
-   private final Setting<Integer> minutes = this.sgGeneral
+   private final Setting<Integer> minutes = this.sgTime
       .add(
          new IntSetting.Builder()
             .name("minutes")
@@ -92,7 +93,7 @@ public class FakeBanScreen extends Module {
             .visible(() -> this.tempBan() && !this.secondsOnly.get())
             .build()
       );
-   private final Setting<Integer> seconds = this.sgGeneral
+   private final Setting<Integer> seconds = this.sgTime
       .add(
          new IntSetting.Builder()
             .name("seconds")

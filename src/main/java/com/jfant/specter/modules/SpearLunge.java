@@ -12,6 +12,8 @@ import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.utils.misc.Keybind;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import meteordevelopment.orbit.EventHandler;
+import com.jfant.specter.core.utils.player.InvUtils;
+import com.jfant.specter.pvp.ActionClaim;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -39,27 +41,20 @@ public class SpearLunge extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final Setting<Keybind> key = this.sgGeneral
       .add(new KeybindSetting.Builder().name("lunge-key").description("Press to lunge with your best spear.").defaultValue(Keybind.none()).action(this::request).build());
-   private final Setting<Boolean> switchBack = this.sgGeneral
-      .add(new BoolSetting.Builder().name("switch-back").description("Go back to the slot you had after the lunge.").defaultValue(true).build());
-   private final Setting<Integer> backDelay = this.sgGeneral
-      .add(
-         new IntSetting.Builder()
-            .name("switch-back-delay")
-            .description("Ticks to keep the spear selected after lunging.")
-            .defaultValue(2)
-            .range(1, 20)
-            .sliderRange(1, 10)
-            .visible(this.switchBack::get)
-            .build()
-      );
    private final Setting<Boolean> anySpear = this.sgGeneral
       .add(new BoolSetting.Builder().name("any-spear").description("Also use a spear without Lunge when none has it.").defaultValue(false).build());
 
+   private static final int BACK_DELAY = 2;
    private boolean pending;
    private int pendingTicks;
    private int previous = -1;
    private int taken = -1;
    private int holdTicks;
+
+   // switch-back and debug are on the shared Combat page now
+   {
+      this.settings.removed("switch-back-delay", "switch-back");
+   }
 
    public SpearLunge() {
       super(SpecterClientAddon.PVP, "spear-lunge", "One key swaps to your best Lunge spear, lunges, and swaps back. Only the selected slot changes; items are never modified.");
@@ -97,7 +92,7 @@ public class SpearLunge extends Module {
          this.pending = false; // could not lunge for half a second: give up rather than lunge late
          return;
       }
-      if (!this.canLunge()) return;
+      if (!this.canLunge() || ActionClaim.heldByOther(this) || ActionClaim.actedThisTick()) return;
       int slot = this.bestSpear();
       if (slot < 0) {
          this.pending = false;
@@ -112,13 +107,15 @@ public class SpearLunge extends Module {
       }
       if (inv.getSelectedSlot() != slot) {
          if (this.taken < 0) this.previous = inv.getSelectedSlot();
-         inv.setSelectedSlot(slot);
+         ActionClaim.acquire(this, ActionClaim.Priority.REACTIVE);
+         InvUtils.swap(slot, false);
          this.taken = slot;
       }
       this.pending = false;
       this.mc.gameMode.piercingAttack(spear.getOrDefault(DataComponents.ATTACK_ANIMATION, SwingAnimation.DEFAULT), weapon);
       this.mc.player.swing(InteractionHand.MAIN_HAND, spear.getAttackAnimation(), false);
-      this.holdTicks = this.backDelay.get();
+      ActionClaim.claimTick();
+      this.holdTicks = BACK_DELAY;
    }
 
    private boolean canLunge() {
@@ -128,10 +125,11 @@ public class SpearLunge extends Module {
    }
 
    private void giveBack() {
-      if (this.taken >= 0 && this.mc.player != null && this.switchBack.get()) {
+      if (this.taken >= 0 && this.mc.player != null && CombatSettings.switchBack()) {
          Inventory inv = this.mc.player.getInventory();
-         if (inv.getSelectedSlot() == this.taken && this.previous >= 0 && this.previous != this.taken) inv.setSelectedSlot(this.previous);
+         if (inv.getSelectedSlot() == this.taken && this.previous >= 0 && this.previous != this.taken) InvUtils.swap(this.previous, false);
       }
+      ActionClaim.release(this);
       this.taken = -1;
       this.previous = -1;
    }

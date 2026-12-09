@@ -1,6 +1,7 @@
 package com.jfant.specter.modules;
 
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.events.entity.player.AttackEntityEvent;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.packets.PacketEvent;
@@ -64,8 +65,10 @@ public class HitEffects extends Module {
    private static final long VANILLA_ECHO_MS = 1500L;
    private static final int MAX_SPARKS = 600;
    private static final double RAINBOW_MS = 1600.0;
-   private final SettingGroup sgHit = this.settings.getDefaultGroup();
+   private final SettingGroup sgHit = this.settings.createGroup("Hit");
+   private final SettingGroup sgFlash = this.settings.createGroup("Flash");
    private final SettingGroup sgKill = this.settings.createGroup("Kill");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> playersOnly = this.sgHit
       .add(new BoolSetting.Builder().name("players-only").description("Only for players, not mobs.").defaultValue(false).build());
    private final Setting<Boolean> hideVanilla = this.sgHit
@@ -86,7 +89,7 @@ public class HitEffects extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> amount = this.sgHit
+   private final Setting<Integer> amount = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("amount")
@@ -101,13 +104,15 @@ public class HitEffects extends Module {
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("dust-colors"))
                      .description(
-                        "Fade: from dust-color to fade-color as it floats away. Rainbow: each speck runs through the rainbow. Solid: dust-color only."
+                        "Theme: from the theme accent to its second accent as it floats away. Fade: from dust-color to fade-color. Rainbow: each speck runs through the rainbow. Solid: dust-color only."
                      ))
-                  .defaultValue(HitEffects.DustColors.Fade))
+                  .defaultValue(HitEffects.DustColors.Theme))
                .visible(this.particles::get))
             .build()
       );
-   private final Setting<SettingColor> dustColor = this.sgHit
+   private final Setting<Boolean> scaleWithHit = this.sgHit
+      .add(new BoolSetting.Builder().name("scale-with-hit").description("A weak, half-charged swing gives a small puff, a full swing a full burst, a crit a bigger one. The chime follows the swing too.").defaultValue(true).visible(this.particles::get).build());
+   private final Setting<SettingColor> dustColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("dust-color")
@@ -116,7 +121,7 @@ public class HitEffects extends Module {
             .visible(() -> this.particles.get() && this.dustColors.get() != HitEffects.DustColors.Rainbow)
             .build()
       );
-   private final Setting<SettingColor> fadeColor = this.sgHit
+   private final Setting<SettingColor> fadeColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("fade-color")
@@ -125,9 +130,9 @@ public class HitEffects extends Module {
             .visible(() -> this.particles.get() && this.dustColors.get() == HitEffects.DustColors.Fade)
             .build()
       );
-   private final Setting<Boolean> flash = this.sgHit
+   private final Setting<Boolean> flash = this.sgFlash
       .add(new BoolSetting.Builder().name("hit-flash").description("A short coloured flash over what you hit.").defaultValue(true).build());
-   private final Setting<SettingColor> flashColor = this.sgHit
+   private final Setting<SettingColor> flashColor = this.sgFlash
       .add(
          new ColorSetting.Builder()
             .name("flash-color")
@@ -136,7 +141,7 @@ public class HitEffects extends Module {
             .visible(this.flash::get)
             .build()
       );
-   private final Setting<Integer> flashTime = this.sgHit
+   private final Setting<Integer> flashTime = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("flash-time")
@@ -156,7 +161,7 @@ public class HitEffects extends Module {
                .defaultValue(HitEffects.KillEffect.Both))
             .build()
       );
-   private final Setting<HitEffects.BoltColors> boltColors = this.sgKill
+   private final Setting<HitEffects.BoltColors> boltColors = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("lightning-colors"))
                      .description("Rainbow: the bolt runs through colours, top to bottom and over time. Custom: one colour. Vanilla: untouched."))
@@ -173,7 +178,7 @@ public class HitEffects extends Module {
             .visible(() -> this.lightningOn() && this.boltColors.get() == HitEffects.BoltColors.Custom)
             .build()
       );
-   private final Setting<Boolean> thunder = this.sgKill
+   private final Setting<Boolean> thunder = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("thunder")
@@ -197,12 +202,6 @@ public class HitEffects extends Module {
    private final Int2LongOpenHashMap celebrated = new Int2LongOpenHashMap();
    private final List<HitEffects.Spark> sparks = new ArrayList<>();
    private long lastCombat;
-   private int logged;
-   private int boltLogs;
-   private int dustLogs;
-   private HitEffects.Spark watched;
-   private boolean cirrusChecked;
-   private long watchedAt;
    private Entity flashed;
    private long flashedAt;
    private long ticks;
@@ -256,8 +255,11 @@ public class HitEffects extends Module {
          this.meY = this.mc.player.getY(0.5);
          this.meZ = this.mc.player.getZ();
          this.hitAt = now;
+         float strength = this.scaleWithHit.get() ? this.mc.player.getAttackStrengthScale(0.0F) : 1.0F;
+         boolean crit = this.scaleWithHit.get() && this.mc.player.fallDistance > 0.0 && !this.mc.player.onGround() && !this.mc.player.isSprinting();
+         float intensity = Math.max(0.3F, 0.35F + 0.65F * strength) * (crit ? 1.4F : 1.0F);
          if (this.particles.get()) {
-            this.burst(target);
+            this.burst(target, intensity);
          }
 
          if (this.flash.get()) {
@@ -274,8 +276,8 @@ public class HitEffects extends Module {
                   target.getZ(),
                   SoundEvents.AMETHYST_BLOCK_CHIME,
                   SoundSource.PLAYERS,
-                  0.8F,
-                  1.4F + this.mc.level.getRandom().nextFloat() * 0.3F,
+                  0.5F + 0.3F * Math.min(1.0F, intensity),
+                  1.1F + 0.3F * Math.min(1.0F, intensity) + this.mc.level.getRandom().nextFloat() * 0.25F,
                   false
                );
          }
@@ -286,7 +288,7 @@ public class HitEffects extends Module {
       return entity != this.mc.player && (!this.playersOnly.get() || entity instanceof Player);
    }
 
-   private void burst(LivingEntity target) {
+   private void burst(LivingEntity target, float intensity) {
       AABB box = target.getBoundingBox();
       RandomSource random = this.mc.level.getRandom();
       DustParticleOptions dust = new DustParticleOptions(rgb(this.dustColor.get()), 1.7F);
@@ -294,7 +296,7 @@ public class HitEffects extends Module {
       double cy = box.minY + box.getYsize() * 0.6;
       double cz = (box.minZ + box.maxZ) / 2.0;
       float baseHue = (float)(System.currentTimeMillis() % 1600L / 1600.0);
-      int n = this.amount.get();
+      int n = Math.max(3, Math.round(this.amount.get() * intensity));
 
       for (int i = 0; i < n; i++) {
          double x = box.minX + random.nextDouble() * box.getXsize();
@@ -313,30 +315,23 @@ public class HitEffects extends Module {
             if (this.mc.particleEngine.createParticle(dust, x, y, z, vx, vy, vz) instanceof SingleQuadParticle billboard && this.sparks.size() < 600) {
                HitEffects.Spark spark = new HitEffects.Spark(billboard, baseHue + (float)i / n);
                this.sparks.add(spark);
+               this.rainbowPhase = baseHue;
                this.recolor(spark, 0.0F);
-               if (this.watched == null && this.dustLogs < 2) {
-                  this.watched = spark;
-                  this.watchedAt = this.ticks;
-                  SpecterClientAddon.LOG
-                     .info("Hit Effects: dust is {} ({} mode), start {}", new Object[]{billboard.getClass().getSimpleName(), this.dustColors.get(), billboard});
-               }
             }
          }
       }
-
-      if (this.logged < 3) {
-         this.logged++;
-         SpecterClientAddon.LOG.info("Hit Effects: hit {}, {} particles", target.getName().getString(), n);
-      }
    }
+
+   private float rainbowPhase;
 
    private void recolor(HitEffects.Spark spark, float tickDelta) {
       ParticleAccessor life = (ParticleAccessor)spark.particle();
       float t = Mth.clamp((life.specter$getAge() + tickDelta) / Math.max(1, life.specter$getMaxAge()), 0.0F, 1.0F);
 
       int c = switch ((HitEffects.DustColors)this.dustColors.get()) {
+         case Theme -> lerpRgb(Pal.accent & 0xFFFFFF, Pal.accent2 & 0xFFFFFF, t);
          case Fade -> lerpRgb(rgb(this.dustColor.get()), rgb(this.fadeColor.get()), t);
-         case Rainbow -> hsb(spark.hue() + t * 0.8F + (float)(System.currentTimeMillis() % 1600L / 1600.0));
+         case Rainbow -> hsb(spark.hue() + t * 0.8F + this.rainbowPhase);
          case Solid -> rgb(this.dustColor.get());
       };
       spark.particle().setColor((c >> 16 & 0xFF) / 255.0F, (c >> 8 & 0xFF) / 255.0F, (c & 0xFF) / 255.0F);
@@ -386,11 +381,6 @@ public class HitEffects extends Module {
          }
 
          this.celebrated.values().removeIf(at -> now - at > 10000L);
-         if (this.watched != null && this.ticks - this.watchedAt >= 8L) {
-            this.dustLogs++;
-            SpecterClientAddon.LOG.info("Hit Effects: dust after 8 ticks: alive {}, {}", this.watched.particle().isAlive(), this.watched.particle());
-            this.watched = null;
-         }
 
          this.echoHits.values().removeIf(at -> now - at > 1500L);
          this.boltSeeds.clear();
@@ -461,11 +451,6 @@ public class HitEffects extends Module {
    }
 
    private void kill(LivingEntity target) {
-      SpecterClientAddon.LOG.info("Hit Effects: kill {}", target.getName().getString());
-      if (!this.cirrusChecked) {
-         this.cirrusChecked = true;
-         SpecterClientAddon.LOG.info("Hit Effects: Cirrus lightning hook {}", cirrusHook());
-      }
 
       HitEffects.KillEffect effect = this.killEffect.get();
       Vec3 at = target.position();
@@ -491,22 +476,6 @@ public class HitEffects extends Module {
          this.mc.level.addEntity(bolt);
          this.bolts.put(bolt.getId(), this.ticks + 30L);
          this.boltSeeds.add(bolt.seed);
-      }
-   }
-
-   private static String cirrusHook() {
-      try {
-         Class<?> renderer = Class.forName("com.jvn.cirrus.client.CirrusLightningRenderer");
-
-         for (Method method : renderer.getDeclaredMethods()) {
-            if (method.getName().contains("tintBolt")) {
-               return "attached";
-            }
-         }
-
-         return "NOT attached";
-      } catch (ClassNotFoundException var5) {
-         return "not needed (no Cirrus)";
       }
    }
 
@@ -557,18 +526,8 @@ public class HitEffects extends Module {
       if (self == null || !self.isActive() || self.boltColors.get() == HitEffects.BoltColors.Vanilla) {
          return draw;
       } else if (!self.boltSeeds.contains(seed)) {
-         if (!self.boltSeeds.isEmpty() && self.boltLogs < 6) {
-            self.boltLogs++;
-            SpecterClientAddon.LOG.info("Hit Effects: {} drew a bolt with seed {}, ours are {}", new Object[]{renderer, seed, self.boltSeeds});
-         }
-
          return draw;
       } else {
-         if (self.boltLogs < 6) {
-            self.boltLogs++;
-            SpecterClientAddon.LOG.info("Hit Effects: colouring our bolt (drawn by {})", renderer);
-         }
-
          return (matrices, consumer) -> draw.render(matrices, new TintVertexConsumer(consumer, self::boltRgb));
       }
    }
@@ -586,6 +545,7 @@ public class HitEffects extends Module {
    private void onRender(Render3DEvent event) {
       if (!this.sparks.isEmpty()) {
          this.sparks.removeIf(sparkx -> !sparkx.particle().isAlive());
+         this.rainbowPhase = (float)(System.currentTimeMillis() % 1600L / 1600.0); // once per frame, not per spark
 
          for (HitEffects.Spark spark : this.sparks) {
             this.recolor(spark, event.tickDelta);
@@ -632,6 +592,7 @@ public class HitEffects extends Module {
    }
 
    public static enum DustColors {
+      Theme,
       Fade,
       Rainbow,
       Solid;

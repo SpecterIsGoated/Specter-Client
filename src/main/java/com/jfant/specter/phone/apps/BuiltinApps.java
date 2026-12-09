@@ -30,6 +30,9 @@ public final class BuiltinApps {
       registry.register(AppInfo.builder("specter").name("Specter").version("1.0").category(AppCategory.UTILITIES).icon(AppIcons.SPECTER)
          .description("Every Specter module: switch them on and off and change their settings, HUD elements and client preferences.")
          .permissions(AppPermission.MODULES).order(140).accent(0xFF8B5CF6).build(), SpecterApp::new, src);
+      registry.register(AppInfo.builder("browser").name("Browser").version("1.0").category(AppCategory.UTILITIES).icon(AppIcons.BROWSER)
+         .description("Search Google, watch YouTube, open any website - the same browser as the Web Browse module. Tap the page to type into it; the page keeps playing when you put the phone away.")
+         .permissions(AppPermission.NETWORK).order(135).background().accent(0xFF2563EB).build(), BrowserApp::new, src);
       registry.register(AppInfo.builder("wallet").name("Wallet").version("1.0").category(AppCategory.FINANCE).icon(AppIcons.WALLET)
          .description("Pay a player (pick someone online, type 5M or 1.5B, confirm - it runs /pay), your balance from the sidebar, and your money history. Payments to you and bounties on you arrive as notifications.")
          .permissions(AppPermission.COMMANDS, AppPermission.NOTIFICATIONS).order(125).background().accent(0xFF16A34A).build(), WalletApp::new, src);

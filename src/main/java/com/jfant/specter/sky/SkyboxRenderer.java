@@ -41,6 +41,9 @@ import org.slf4j.LoggerFactory;
  * Draws the {@link Skyboxes} 360 degree panorama (an equirectangular JPEG in textures/sky/skybox) behind the world:
  * one full-screen triangle on the far plane after the solid terrain, so only pixels where nothing was drawn (the sky)
  * get it. The picture is decoded off the render thread the first time a sky is picked and kept until another is.
+ * <p>
+ * An optional {@code <sky>_anim.png} next to it (same layout, any size) animates it in the shader: R = clouds and mist
+ * drift with the wind, G = stars and sparkles twinkle, B = water / heat shimmer, A = lights and glows pulse.
  */
 public final class SkyboxRenderer {
    private static final Logger LOG = LoggerFactory.getLogger("Specter Skybox");
@@ -48,7 +51,7 @@ public final class SkyboxRenderer {
       .withLocation(Identifier.fromNamespaceAndPath("specter-client", "pipeline/specter_skybox"))
       .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
       .withBindGroupLayout(BindGroupLayouts.PROJECTION)
-      .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+      .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1)
       .withVertexShader(Identifier.fromNamespaceAndPath("specter-client", "core/specter_sky"))
       .withFragmentShader(Identifier.fromNamespaceAndPath("specter-client", "core/specter_skybox"))
       .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
@@ -61,6 +64,10 @@ public final class SkyboxRenderer {
    private static GpuBuffer triangle;
    private static GpuTexture texture;
    private static GpuTextureView view;
+   /** The sky's animation mask, or a 1x1 transparent one when it has none (nothing moves). */
+   private static GpuTexture animTexture;
+   private static GpuTextureView animView;
+   private static final long START = System.nanoTime();
    private static String loaded;
    private static String loading;
    private static CompletableFuture<Decoded> pending;
@@ -68,7 +75,7 @@ public final class SkyboxRenderer {
    /** Average colour just above the picture's horizon (0-1): the terrain fog fades into it. */
    private static final Vector3f horizon = new Vector3f(0.6F, 0.7F, 0.85F);
 
-   private record Decoded(String file, NativeImage image, float r, float g, float b) {
+   private record Decoded(String file, NativeImage image, NativeImage anim, float r, float g, float b) {
    }
 
    private SkyboxRenderer() {
@@ -112,14 +119,22 @@ public final class SkyboxRenderer {
             pending = null;
             loading = null;
             if (d != null) {
+               NativeImage anim = d.anim();
                try {
                   closeTexture();
                   texture = GpuKit.upload("Specter skybox " + d.file(), d.image());
                   view = RenderSystem.getDevice().createTextureView(texture);
+                  if (anim == null) {
+                     anim = new NativeImage(1, 1, false);
+                     anim.setPixel(0, 0, 0);
+                  }
+                  animTexture = GpuKit.upload("Specter skybox anim " + d.file(), anim);
+                  animView = RenderSystem.getDevice().createTextureView(animTexture);
                   loaded = d.file();
                   horizon.set(d.r(), d.g(), d.b());
                } finally {
                   d.image().close();
+                  if (anim != null) anim.close();
                }
             }
          }
@@ -159,9 +174,46 @@ public final class SkyboxRenderer {
             }
          }
          float k = n == 0 ? 0 : 1.0F / (255.0F * n);
-         return new Decoded(file, out, (float)(r * k), (float)(g * k), (float)(b * k));
+         return new Decoded(file, out, decodeAnim(file), (float)(r * k), (float)(g * k), (float)(b * k));
       } catch (Exception e) {
          LOG.error("Could not read skybox {}", id, e);
+         return null;
+      }
+   }
+
+   /** The optional animation mask, RGBA kept as is (alpha is a channel here, not coverage); null when there is none. */
+   private static NativeImage decodeAnim(String file) {
+      Identifier id = Identifier.fromNamespaceAndPath("specter-client", "textures/sky/skybox/" + file + "_anim.png");
+      Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(id);
+      if (resource.isEmpty()) return null;
+      try (InputStream in = resource.get().open()) {
+         BufferedImage img = ImageIO.read(in);
+         if (img == null) throw new IllegalStateException("not a readable PNG");
+         int w = img.getWidth(), h = img.getHeight();
+         int[] argb = new int[w * h];
+         if (img.getAlphaRaster() != null) {
+            // raw samples: getRGB could premultiply or colour-convert, and a pixel with A = 0 must keep its R, G, B
+            java.awt.image.Raster ras = img.getRaster();
+            int bands = ras.getNumBands();
+            int[] px = new int[bands];
+            for (int y = 0; y < h; y++) {
+               for (int x = 0; x < w; x++) {
+                  ras.getPixel(x, y, px);
+                  int a = bands > 3 ? px[3] : 255;
+                  argb[y * w + x] = a << 24 | px[0] << 16 | px[1] << 8 | px[2];
+               }
+            }
+         } else {
+            img.getRGB(0, 0, w, h, argb, 0, w);
+            for (int i = 0; i < argb.length; i++) argb[i] &= 0x00FFFFFF;
+         }
+         NativeImage out = new NativeImage(w, h, false);
+         for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) out.setPixel(x, y, argb[y * w + x]);
+         }
+         return out;
+      } catch (Exception e) {
+         LOG.warn("Could not read skybox animation {}, the sky stays still", id, e);
          return null;
       }
    }
@@ -179,10 +231,12 @@ public final class SkyboxRenderer {
                main.getDepthTextureView(), OptionalDouble.empty())) {
             RenderSystem.bindDefaultUniforms(pass);
             GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
-               .writeTransform(RenderSystem.getModelViewMatrixCopy(), new Vector4f(b, b, b, 1.0F), new Vector3f(Skyboxes.yawRadians(), 0, 0), new Matrix4f());
+               .writeTransform(RenderSystem.getModelViewMatrixCopy(), new Vector4f(b, b, b, 1.0F), new Vector3f(Skyboxes.yawRadians(), seconds(), Skyboxes.animation()), new Matrix4f());
             pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
             pass.setUniform("DynamicTransforms", transforms);
             pass.setUniform("Sampler0", view, RenderSystem.getSamplerCache()
+               .getSampler(AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false));
+            pass.setUniform("Sampler1", animView, RenderSystem.getSamplerCache()
                .getSampler(AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false));
             pass.setVertexBuffer(0, triangle.slice());
             pass.draw(3, 1, 0, 0);
@@ -190,6 +244,11 @@ public final class SkyboxRenderer {
       } catch (RuntimeException | LinkageError e) {
          fail(e);
       }
+   }
+
+   /** Seconds for the shader's animation, wrapped every 2 hours (a multiple of every period it uses) to keep float precision. */
+   private static float seconds() {
+      return (float)((System.nanoTime() - START) / 1.0E9 % 7200.0);
    }
 
    private static void fail(Throwable e) {
@@ -200,8 +259,12 @@ public final class SkyboxRenderer {
    private static void closeTexture() {
       if (view != null) view.close();
       if (texture != null) texture.close();
+      if (animView != null) animView.close();
+      if (animTexture != null) animTexture.close();
       view = null;
       texture = null;
+      animView = null;
+      animTexture = null;
       loaded = null;
    }
 

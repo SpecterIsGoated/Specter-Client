@@ -10,7 +10,8 @@ import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.systems.modules.Modules;
 import com.jfant.specter.pvp.Hands;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.Melee;
+import com.jfant.specter.pvp.ActionClaim;
 import com.jfant.specter.pvp.SlotReturn;
 import com.jfant.specter.pvp.Targets;
 import meteordevelopment.orbit.EventHandler;
@@ -20,7 +21,6 @@ import net.minecraft.world.item.Items;
 
 public class MaceSwap extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
    private final Setting<Double> minFall = this.sgGeneral
       .add(
          new DoubleSetting.Builder()
@@ -33,12 +33,13 @@ public class MaceSwap extends Module {
       );
    private final Setting<Boolean> mobs = this.sgGeneral
       .add(new BoolSetting.Builder().name("mobs").description("Swap for hits on mobs too, not only players.").defaultValue(false).build());
-   private final Setting<Boolean> switchBack = this.sgGeneral
-      .add(new BoolSetting.Builder().name("switch-back").description("Go back to your slot on the tick after the hit.").defaultValue(true).build());
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(new BoolSetting.Builder().name("debug").description("Say in chat (only you see it) each swap and the fall it was for.").defaultValue(false).build());
    private final SlotReturn slots = new SlotReturn();
    private boolean returnNext;
+
+   // switch-back and debug are on the shared Combat page now
+   {
+      this.settings.removed("switch-back", "debug");
+   }
 
    public MaceSwap() {
       super(
@@ -49,17 +50,9 @@ public class MaceSwap extends Module {
    }
 
    @Override
-   public void onActivate() {
-      Module attributeSwap = Modules.get().get("attribute-swap");
-      if (attributeSwap != null && attributeSwap.isActive()) {
-         this.warning("Attribute Swap is on as well and also swaps on hits.", new Object[0]);
-      }
-   }
-
-   @Override
    public void onDeactivate() {
-      this.slots.restore(this.switchBack.get());
-      PvpLock.release(this);
+      this.slots.restore(CombatSettings.switchBack());
+      ActionClaim.release(this);
       this.returnNext = false;
    }
 
@@ -70,11 +63,12 @@ public class MaceSwap extends Module {
          if (this.mobs.get() || Targets.enemy(target)) {
             if (!(player.fallDistance < this.minFall.get()) && !player.isFallFlying() && !player.onGround()) {
                if (!player.getMainHandItem().is(Items.MACE) && !ShieldBreaker.wants(target)) {
-                  int mace = Hands.hotbarSlot(Items.MACE);
-                  if (mace != -1 && PvpLock.acquire(this)) {
+                  double fall = player.fallDistance;
+                  int mace = Hands.bestHotbar(stack -> Melee.maceScore(stack, target, fall));
+                  if (mace != -1 && ActionClaim.acquire(this)) {
                      this.slots.take(mace);
                      this.returnNext = true;
-                     if (this.debug.get()) {
+                     if (CombatSettings.debug()) {
                         this.info(
                            "Fell %.1f blocks: hit %s with the mace in slot %d.", new Object[]{player.fallDistance, target.getName().getString(), mace + 1}
                         );
@@ -90,8 +84,8 @@ public class MaceSwap extends Module {
    private void onTick(TickEvent.Pre event) {
       if (this.returnNext) {
          this.returnNext = false;
-         this.slots.restore(this.switchBack.get());
-         PvpLock.release(this);
+         this.slots.restore(CombatSettings.switchBack());
+         ActionClaim.release(this);
       }
    }
 }

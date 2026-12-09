@@ -116,12 +116,12 @@ public class BypassToast implements Toast {
    public void extractRenderState(GuiGraphicsExtractor graphics, Font font, long visibleFor) {
       int right = this.width - 3;
       int bottom = 31;
-      PurpleCard.card(graphics, 0, 1, right, bottom);
+      com.jfant.specter.render.HudCards.toast(graphics, 0, 1, right, bottom, com.jfant.specter.gui.theme.Pal.accent);
       this.drawTimer(graphics, visibleFor, right, bottom);
       boolean single = this.message.getString().isEmpty();
-      this.drawText(graphics, this.title, this.countLabel(), single ? 12 : 6, -1065473);
+      this.drawText(graphics, this.title, this.countLabel(), single ? 12 : 6, com.jfant.specter.gui.theme.Pal.hudLabel);
       if (!single) {
-         this.drawText(graphics, this.message, "", 17, -1911561);
+         this.drawText(graphics, this.message, "", 17, com.jfant.specter.gui.theme.Pal.hudText);
       }
 
       graphics.item(this.icon, 8, 8);
@@ -133,8 +133,8 @@ public class BypassToast implements Toast {
       int x0 = 5;
       int x1 = right - 5;
       int y = bottom - 3;
-      graphics.fill(x0, y, x1, y + 1, -2145973978);
-      graphics.fill(x0, y, x0 + Math.round((x1 - x0) * left), y + 1, -523789323);
+      graphics.fill(x0, y, x1, y + 1, com.jfant.specter.gui.theme.Pal.inset);
+      graphics.fill(x0, y, x0 + Math.round((x1 - x0) * left), y + 1, com.jfant.specter.gui.theme.Pal.a(com.jfant.specter.gui.theme.Pal.accent, 0xE0));
    }
 
    private void drawText(GuiGraphicsExtractor graphics, Component text, String suffix, int y, int color) {
@@ -142,7 +142,7 @@ public class BypassToast implements Toast {
       FormattedCharSequence shown = CardText.clip(text, room);
       CardText.draw(graphics, shown, 30.0F, (float)y, color, true);
       if (!suffix.isEmpty()) {
-         CardText.draw(graphics, suffix, (float)(30 + CardText.width(shown)), (float)y, -4149795, true);
+         CardText.draw(graphics, suffix, (float)(30 + CardText.width(shown)), (float)y, com.jfant.specter.gui.theme.Pal.hudDim, true);
       }
    }
 }

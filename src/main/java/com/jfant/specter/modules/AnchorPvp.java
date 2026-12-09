@@ -6,7 +6,7 @@ import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.events.world.TickEvent;
 import com.jfant.specter.core.renderer.ShapeMode;
 import com.jfant.specter.core.settings.BoolSetting;
-import com.jfant.specter.core.settings.ColorSetting;
+import com.jfant.specter.core.settings.EnumSetting;
 import com.jfant.specter.core.settings.DoubleSetting;
 import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
@@ -14,13 +14,14 @@ import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.systems.modules.Modules;
 import com.jfant.specter.core.utils.render.color.SettingColor;
+import com.jfant.specter.pvp.AimArbiter;
 import com.jfant.specter.pvp.Blast;
-import com.jfant.specter.pvp.BlastMath;
+import com.jfant.specter.pvp.Safety;
 import com.jfant.specter.pvp.Hands;
 import com.jfant.specter.pvp.HoldKey;
 import com.jfant.specter.pvp.Pace;
 import com.jfant.specter.pvp.Placing;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import com.jfant.specter.pvp.SlotReturn;
 import com.jfant.specter.pvp.Targets;
 import meteordevelopment.orbit.EventHandler;
@@ -42,37 +43,16 @@ import org.jetbrains.annotations.Nullable;
 
 public class AnchorPvp extends Module {
    private static final double TARGET_RANGE = 10.0;
-   private static final int COUNTER_CAP = 1000;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgSafety = this.settings.createGroup("Safety");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final HoldKey hold = new HoldKey(this.sgGeneral, "it places, charges and sets off anchors");
-   private final Setting<Integer> placeDelay = this.sgGeneral
+   private final Setting<Integer> delay = this.sgGeneral
       .add(
          new IntSetting.Builder()
-            .name("place-delay")
-            .description("Ticks to wait after the last click before placing an anchor.")
-            .defaultValue(1)
-            .range(0, 10)
-            .sliderRange(0, 10)
-            .build()
-      );
-   private final Setting<Integer> chargeDelay = this.sgGeneral
-      .add(
-         new IntSetting.Builder()
-            .name("charge-delay")
-            .description("Ticks to wait after the last click before charging with glowstone.")
-            .defaultValue(1)
-            .range(0, 10)
-            .sliderRange(0, 10)
-            .build()
-      );
-   private final Setting<Integer> explodeDelay = this.sgGeneral
-      .add(
-         new IntSetting.Builder()
-            .name("explode-delay")
-            .description("Ticks to wait after the last click before setting the anchor off.")
+            .name("delay")
+            .description("Ticks to wait after the last click before the next step: placing, charging with glowstone, setting off.")
             .defaultValue(1)
             .range(0, 10)
             .sliderRange(0, 10)
@@ -96,14 +76,6 @@ public class AnchorPvp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> switchBack = this.sgGeneral
-      .add(
-         new BoolSetting.Builder()
-            .name("switch-back")
-            .description("When you let go, go back to the hotbar slot you were on - unless you scrolled away yourself.")
-            .defaultValue(true)
-            .build()
-      );
    private final Setting<Double> maxSelfDamage = this.sgSafety
       .add(
          new DoubleSetting.Builder()
@@ -114,12 +86,24 @@ public class AnchorPvp extends Module {
             .sliderRange(0.0, 20.0)
             .build()
       );
-   private final Setting<Boolean> antiSuicide = this.sgSafety
+   private final Setting<Safety> safety = this.sgSafety
       .add(
-         new BoolSetting.Builder()
-            .name("anti-suicide")
-            .description("Never set off an anchor whose blast, with a margin for error, would leave you dead or popping a totem.")
-            .defaultValue(true)
+         new EnumSetting.Builder<Safety>()
+            .name("self-damage-safety")
+            .description("Off: only the cap above. Anti-suicide: also never set off a blast that, with a margin, would kill you or pop a totem. Strict: a bigger margin.")
+            .defaultValue(Safety.AntiSuicide)
+            .build()
+      );
+   private final Setting<Double> minTargetDamage = this.sgAdvanced
+      .add(
+         new DoubleSetting.Builder()
+            .name("min-target-damage")
+            .description(
+               "Do not put down or charge an anchor whose blast would do the player nearest it less than this (2 = one heart): it is shielded or out of reach, so the glowstone would be wasted. Ignored when nobody is near. 0 = off."
+            )
+            .defaultValue(2.0)
+            .range(0.0, 20.0)
+            .sliderRange(0.0, 10.0)
             .build()
       );
    private final Setting<Boolean> render = this.sgRender
@@ -130,36 +114,13 @@ public class AnchorPvp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<SettingColor> safeColor = this.sgRender
-      .add(
-         new ColorSetting.Builder()
-            .name("safe-color")
-            .description("Colour when the blast is safe for you.")
-            .defaultValue(new SettingColor(255, 170, 60, 45))
-            .visible(this.render::get)
-            .build()
-      );
-   private final Setting<SettingColor> unsafeColor = this.sgRender
-      .add(
-         new ColorSetting.Builder()
-            .name("unsafe-color")
-            .description("Colour when the blast would hurt you too much - it will not be set off.")
-            .defaultValue(new SettingColor(255, 60, 60, 45))
-            .visible(this.render::get)
-            .build()
-      );
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(
-         new BoolSetting.Builder()
-            .name("debug")
-            .description("Say in chat (only you see it) each click it makes and why it holds back.")
-            .defaultValue(false)
-            .build()
-      );
+   private static final SettingColor SAFE = new SettingColor(110, 220, 140, 45);
+   private static final SettingColor UNSAFE = new SettingColor(255, 80, 80, 45);
    private static CrystalPvp.Preview preview;
    private final SlotReturn slots = new SlotReturn();
    private boolean engaged;
    private int sinceAction = 1000;
+   private int idleTicks;
    private int extra;
    private BlockPos pending;
    private AnchorPvp.Step pendingStep;
@@ -168,6 +129,13 @@ public class AnchorPvp extends Module {
    @Nullable
    private AABB spot;
    private boolean spotSafe;
+
+   // Delays merged into one; switch-back, debug and the colours moved or went; anti-suicide became the safety mode
+   {
+      this.settings.merge("delay", "place-delay", "charge-delay", "explode-delay");
+      this.settings.removed("switch-back", "debug", "safe-color", "unsafe-color");
+      this.settings.legacy("anti-suicide", tag -> this.safety.set(tag.getBooleanOr("value", true) ? Safety.AntiSuicide : Safety.Off));
+   }
 
    public AnchorPvp() {
       super(
@@ -186,7 +154,7 @@ public class AnchorPvp extends Module {
    public void onDeactivate() {
       this.endHold();
       if (this.mc.player != null) {
-         this.slots.restore(this.switchBack.get());
+         this.slots.restore(CombatSettings.switchBack());
       }
 
       this.resetState();
@@ -201,6 +169,8 @@ public class AnchorPvp extends Module {
    @EventHandler
    private void onGameLeft(GameLeftEvent event) {
       this.resetState();
+      ActionClaim.reset();
+      Targets.reset();
    }
 
    @EventHandler
@@ -209,13 +179,16 @@ public class AnchorPvp extends Module {
       this.pendingAge = Math.min(this.pendingAge + 1, 1000);
       LocalPlayer player = this.mc.player;
       if (player != null && this.mc.level != null && this.mc.gameMode != null && player.isAlive()) {
-         AnchorPvp.Plan plan = this.plan(player);
+         // the blast preview is only needed while the button is held, or now and then for the Inventory Counter card
+         boolean wantPlan = this.hold.held() || (Modules.get().isActive(InventoryCounter.class) && ++this.idleTicks >= 8);
+         if (wantPlan) this.idleTicks = 0;
+         AnchorPvp.Plan plan = wantPlan ? this.plan(player) : null;
          if (!this.hold.held() || !Hands.canAct()) {
             this.endHold();
-            if (this.mc.gui.screen() == null && !PvpLock.actedThisTick() && this.slots.active()) {
-               this.slots.restore(this.switchBack.get());
+            if (this.mc.gui.screen() == null && !ActionClaim.actedThisTick() && !ActionClaim.heldByOther(this) && this.slots.active()) {
+               this.slots.restore(CombatSettings.switchBack());
             }
-         } else if (PvpLock.heldByOther(this)) {
+         } else if (ActionClaim.heldByOther(this)) {
             if (this.engaged) {
                this.hold.suppress();
             }
@@ -223,15 +196,11 @@ public class AnchorPvp extends Module {
             || this.slots.holding()
             || plan != null && (!this.hold.onUseButton() || Hands.startsFrom(player.getMainHandItem(), Items.RESPAWN_ANCHOR, Items.GLOWSTONE))) {
             this.engaged = true;
-            PvpLock.acquire(this);
+            AimArbiter.engage(AimArbiter.Priority.HOLD_ANCHOR);
+            ActionClaim.acquire(this, ActionClaim.Priority.MACRO);
             this.hold.suppress();
-            if (plan != null && !PvpLock.actedThisTick()) {
-               int delay = switch (plan.step()) {
-                  case PLACE -> this.placeDelay.get();
-                  case CHARGE -> this.chargeDelay.get();
-                  case EXPLODE -> this.explodeDelay.get();
-               };
-               if (this.sinceAction > delay + this.extra) {
+            if (plan != null && !ActionClaim.actedThisTick()) {
+               if (this.sinceAction > this.delay.get() + this.extra) {
                   if (plan.route() != -2) {
                      this.slots.take(plan.route());
                   } else if (Hands.useOn(InteractionHand.MAIN_HAND, plan.hit())) {
@@ -241,7 +210,7 @@ public class AnchorPvp extends Module {
                      this.sinceAction = 0;
                      this.extra = Pace.ticks(0, this.spread.get());
                      this.lastReason = null;
-                     if (this.debug.get()) {
+                     if (CombatSettings.debug()) {
                         this.info("%s (+%d random ticks before the next).", new Object[]{switch (plan.step()) {
                            case PLACE -> "Placed an anchor";
                            case CHARGE -> "Charged the anchor";
@@ -263,7 +232,7 @@ public class AnchorPvp extends Module {
    @EventHandler
    private void onRender3D(Render3DEvent event) {
       if (this.render.get() && this.spot != null) {
-         SettingColor color = this.spotSafe ? this.safeColor.get() : this.unsafeColor.get();
+         SettingColor color = this.spotSafe ? SAFE : UNSAFE;
          event.renderer.box(this.spot, color, color, ShapeMode.Both, 0);
       }
    }
@@ -291,6 +260,8 @@ public class AnchorPvp extends Module {
                      return this.skip("waiting for the server to charge it");
                   } else if (!safe) {
                      return this.skip("its blast would hurt you too much - not charging it");
+                  } else if (this.hardlyHurts()) {
+                     return this.skip("its blast would hardly hurt the target - not charging it");
                   } else {
                      int route = glowstoneRoute(player);
                      return route == -1 ? this.skip("no glowstone in the hotbar") : new AnchorPvp.Plan(AnchorPvp.Step.CHARGE, hit, pos, route);
@@ -322,6 +293,8 @@ public class AnchorPvp extends Module {
                      return null;
                   } else if (!this.spotSafe) {
                      return this.skip("an anchor there would hurt you too much - not placing it");
+                  } else if (this.hardlyHurts()) {
+                     return this.skip("an anchor there would hardly hurt the target - not placing it");
                   } else if (!player.getMainHandItem().is(Items.RESPAWN_ANCHOR)) {
                      int slot = Hands.hotbarSlot(Items.RESPAWN_ANCHOR);
                      return slot == -1 ? null : new AnchorPvp.Plan(AnchorPvp.Step.PLACE, hit, target, slot);
@@ -338,11 +311,17 @@ public class AnchorPvp extends Module {
 
    private boolean previewAt(LocalPlayer player, BlockPos anchor) {
       float self = Blast.anchor(player, anchor);
-      Player target = Targets.current(Vec3.atCenterOf(anchor), 10.0);
+      Player target = Targets.current(Vec3.atCenterOf(anchor), TARGET_RANGE);
       float toTarget = target == null ? 0.0F : Blast.anchor(target, anchor);
-      boolean safe = BlastMath.safe(self, this.maxSelfDamage.get().floatValue(), this.antiSuicide.get(), Targets.health(player));
+      boolean safe = this.safety.get().safe(self, this.maxSelfDamage.get().floatValue(), Targets.health(player));
       preview = new CrystalPvp.Preview(toTarget, self, safe, target == null ? null : target.getName().getString());
       return safe;
+   }
+
+   /** A player is near the blast and it would barely touch them (shielded, or at the edge of the blast). */
+   private boolean hardlyHurts() {
+      CrystalPvp.Preview shown = preview;
+      return shown != null && shown.targetName() != null && this.minTargetDamage.get() > 0.0 && shown.target() < this.minTargetDamage.get();
    }
 
    private static int glowstoneRoute(LocalPlayer player) {
@@ -365,7 +344,7 @@ public class AnchorPvp extends Module {
 
    @Nullable
    private AnchorPvp.Plan skip(String reason) {
-      if (this.debug.get() && !reason.equals(this.lastReason)) {
+      if (CombatSettings.debug() && !reason.equals(this.lastReason)) {
          this.info("Holding back: %s.", new Object[]{reason});
       }
 
@@ -374,7 +353,8 @@ public class AnchorPvp extends Module {
    }
 
    private void endHold() {
-      PvpLock.release(this);
+      AimArbiter.disengage(AimArbiter.Priority.HOLD_ANCHOR);
+      ActionClaim.release(this);
       if (this.engaged) {
          this.engaged = false;
          this.hold.release();
@@ -392,7 +372,7 @@ public class AnchorPvp extends Module {
       this.lastReason = null;
       preview = null;
       this.spot = null;
-      PvpLock.release(this);
+      ActionClaim.release(this);
    }
 
    private record Plan(AnchorPvp.Step step, BlockHitResult hit, BlockPos pos, int route) {

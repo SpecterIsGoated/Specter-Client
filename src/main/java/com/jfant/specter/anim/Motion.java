@@ -16,6 +16,8 @@ public final class Motion {
    private static boolean reduced;
    private static double speed = 1.0;
    private static double intensity = 1.0;
+   /** The theme's motion style multiplier on every duration (Snappy 0.7, Calm 1.35). */
+   private static double style = 1.0;
    private static final Map<Channel, Boolean> channels = new EnumMap<>(Channel.class);
 
    private Motion() {
@@ -53,6 +55,10 @@ public final class Motion {
       Motion.reduced = reduced;
    }
 
+   public static void style(double multiplier) {
+      style = Math.clamp(multiplier, 0.3, 3.0);
+   }
+
    public static void channel(Channel channel, boolean on) {
       channels.put(channel, on);
    }
@@ -73,7 +79,7 @@ public final class Motion {
       if (!plays(spec.channel())) {
          return 0.0;
       } else {
-         double millis = spec.millis() / speed;
+         double millis = spec.millis() / speed * (spec.channel() == Channel.GUI ? style : 1.0);
          if (reduced) {
             millis = Math.min(millis, 90.0);
          }

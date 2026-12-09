@@ -4,156 +4,57 @@ import com.jfant.specter.SpecterClientAddon;
 import com.jfant.specter.core.settings.EnumSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
-import com.jfant.specter.core.systems.config.Config;
 import com.jfant.specter.core.systems.modules.Module;
-import com.jfant.specter.core.systems.modules.Modules;
-import com.jfant.specter.festive.Season;
-import com.jfant.specter.notify.Notifications;
-import java.util.ArrayList;
-import java.util.List;
+import com.jfant.specter.gui.theme.Param;
+import com.jfant.specter.gui.theme.Themes;
 
+/**
+ * Kept only so old saves and binds still work: world looks are part of Themes now (Themes, "World look"). Switching this
+ * on sets that world look and switches itself straight back off. Hidden from every module list.
+ */
 public class VisualPresets extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final Setting<VisualPresets.Preset> preset = this.sgGeneral
       .add(
          new EnumSetting.Builder<VisualPresets.Preset>().name("preset")
-                     .description(
-                        "The look this module switches on. Christmas: snow, a cold grade, the GUI's Christmas dress. Tropical Night: glowing water and haze. Coastal Morning: sea fog and faded film. Cinematic: a film grade."
-                     )
-                  .defaultValue(VisualPresets.Preset.Christmas)
-               .onChanged(value -> {
-                  if (this.isActive() && this.applied != null && this.applied != value) {
-                     this.undo();
-                     this.apply(value);
-                  }
-               })
+            .description("The world look to switch to. World looks now live in Themes.")
+            .defaultValue(VisualPresets.Preset.Christmas)
             .build()
       );
-   private final List<Runnable> restore = new ArrayList<>();
-   private VisualPresets.Preset applied;
 
    public VisualPresets() {
-      super(
-         SpecterClientAddon.VISUALS,
-         "visual-presets",
-         "A whole look in one switch: Christmas, Tropical Night, Coastal Morning or Cinematic. Off puts everything back as it was."
-      );
+      super(SpecterClientAddon.VISUALS, "visual-presets", "World Look", "Sets the World look from Themes (moved there).", new String[]{"world-look"});
+      this.hiddenInGui = true;
    }
 
    @Override
    public void onActivate() {
-      this.apply(this.preset.get());
-   }
-
-   @Override
-   public void onDeactivate() {
-      this.undo();
-   }
-
-   private void apply(VisualPresets.Preset look) {
-      this.restore.clear();
-      this.applied = look;
-      switch (look) {
-         case Christmas: {
-            Config config = Config.get();
-            this.change(config.season, Season.Christmas);
-            this.change(config.guiSnow, true);
-            Snowfall snow = Modules.get().get(Snowfall.class);
-            this.set(snow, "where", Snowfall.Where.Both);
-            this.turnOn(snow);
-            ColorGrading grade = Modules.get().get(ColorGrading.class);
-            this.set(grade, "look", ColorGrading.Look.Winter);
-            this.turnOn(grade);
-            break;
-         }
-         case Tropical: {
-            Bioluminescence glow = Modules.get().get(Bioluminescence.class);
-            this.set(glow, "palette", Bioluminescence.Palette.Tide);
-            this.turnOn(glow);
-            MarineLayer fog = Modules.get().get(MarineLayer.class);
-            this.set(fog, "preset", MarineLayer.Preset.Haze);
-            this.turnOn(fog);
-            ColorGrading grade = Modules.get().get(ColorGrading.class);
-            this.set(grade, "look", ColorGrading.Look.Emerald);
-            this.turnOn(grade);
-            break;
-         }
-         case Coastal: {
-            MarineLayer fog = Modules.get().get(MarineLayer.class);
-            this.set(fog, "preset", MarineLayer.Preset.Coastal);
-            this.turnOn(fog);
-            ColorGrading grade = Modules.get().get(ColorGrading.class);
-            this.set(grade, "look", ColorGrading.Look.Film);
-            this.turnOn(grade);
-            break;
-         }
-         case Cinematic: {
-            ColorGrading grade = Modules.get().get(ColorGrading.class);
-            this.set(grade, "look", ColorGrading.Look.Cinematic);
-            this.turnOn(grade);
-            MarineLayer fog = Modules.get().get(MarineLayer.class);
-            this.set(fog, "preset", MarineLayer.Preset.Haze);
-            this.turnOn(fog);
-         }
+      Param.Ambience look = this.preset.get().look;
+      if (Themes.migratedWorldLookModule()) {
+         Themes.setWorldLook(look);
+      } else {
+         Themes.migrateWorldLookModule(look);
       }
-
-      Notifications.keyed(this, Notifications.Kind.SUCCESS, "Visual Presets", look.title + ": " + look.about);
-   }
-
-   private void undo() {
-      for (int i = this.restore.size() - 1; i >= 0; i--) {
-         this.restore.get(i).run();
-      }
-
-      this.restore.clear();
-      this.applied = null;
-   }
-
-   private <T> void change(Setting<T> setting, T value) {
-      T before = setting.get();
-      if (before == null || !before.equals(value)) {
-         this.restore.add(() -> setting.set(before));
-         setting.set(value);
-      }
-   }
-
-   private <T> void set(Module module, String name, T value) {
-      if (module != null) {
-         Setting<?> setting = module.settings.get(name);
-         if (setting != null) {
-            this.change((Setting<T>)setting, value);
-         }
-      }
-   }
-
-   private void turnOn(Module module) {
-      if (module != null && !module.isActive()) {
-         this.restore.add(() -> {
-            if (module.isActive()) {
-               module.toggle();
-            }
-         });
-         module.toggle();
-      }
+      this.mc.execute(() -> {
+         if (this.isActive()) this.toggle();
+      });
    }
 
    public static enum Preset {
-      Christmas("Christmas", "Snow in the world and across the screen, a cold clear grade, and the click GUI in its Christmas dress."),
-      Tropical("Tropical Night", "Glowing water, a light sea haze and a lush green grade."),
-      Coastal("Coastal Morning", "A marine layer over the water and the washed colours of old film."),
-      Cinematic("Cinematic", "A film grade - teal shadows, warm highlights, a vignette - and a light haze for depth.");
+      Christmas(Param.Ambience.Christmas),
+      Tropical(Param.Ambience.Tropical),
+      Coastal(Param.Ambience.Coastal),
+      Cinematic(Param.Ambience.Cinematic);
 
-      private final String title;
-      private final String about;
+      private final Param.Ambience look;
 
-      private Preset(String title, String about) {
-         this.title = title;
-         this.about = about;
+      private Preset(Param.Ambience look) {
+         this.look = look;
       }
 
       @Override
       public String toString() {
-         return this.title;
+         return this.look.title;
       }
    }
 }

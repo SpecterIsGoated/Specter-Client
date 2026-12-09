@@ -44,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Donut Phone: the operating system. Owns the registry, the running apps, navigation, notifications, theme,
  * animation and the interface drawn over the 3D phone's glass, and is the one place the game hooks call into
- * (chat key, first-person hands, frame start, GUI).
+ * (open key, first-person hands, frame start, GUI).
  */
 public final class PhoneOS {
    private static PhoneOS instance;
@@ -162,7 +162,7 @@ public final class PhoneOS {
       return Modules.get() == null ? null : Modules.get().get(DonutPhone.class);
    }
 
-   /** Is the module on (the chat key opens the phone)? */
+   /** Is the module on (its key opens the phone)? */
    public static boolean enabled() {
       DonutPhone m = module();
       return m != null && m.isActive();
@@ -505,7 +505,7 @@ public final class PhoneOS {
             this.config.markDirty();
             DonutPhone m = module();
             if (m != null && !m.isActive()) m.toggle();
-            this.notifications.post("settings", "Welcome to Donut Phone", "Press your chat key to take out your phone. Press it again for regular chat.", null);
+            this.notifications.post("settings", "Welcome to Donut Phone", "Press "+(m == null ? "N" : m.openKeyName())+" to take out your phone, and again to put it away.", null);
          }
       }
       if (this.leftAt < 0 && this.animation.visible() && !(mc.gui.screen() instanceof PhoneScreen) && this.animation.interactive()) this.screenGone();

@@ -52,8 +52,10 @@ public class DebrisFinder extends Module {
    private static final long SETTLE_MS = 3000L;
    private static final int LOG_TICKS = 1200;
    private static final int SAMPLE_LISTS = 3;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Integer> chunkRange = this.sgGeneral
       .add(
          new IntSetting.Builder()
@@ -88,7 +90,7 @@ public class DebrisFinder extends Module {
             .onChanged(v -> this.resweep = true)
             .build()
       );
-   private final Setting<Boolean> narrow = this.sgGeneral
+   private final Setting<Boolean> narrow = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("narrow")
@@ -99,7 +101,7 @@ public class DebrisFinder extends Module {
             .onChanged(v -> this.resweep = true)
             .build()
       );
-   private final Setting<Boolean> fillerGuard = this.sgGeneral
+   private final Setting<Boolean> fillerGuard = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("filler-guard")
@@ -109,7 +111,7 @@ public class DebrisFinder extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> notify = this.sgGeneral
+   private final Setting<Boolean> notify = this.sgAlerts
       .add(
          new BoolSetting.Builder()
             .name("notify")
@@ -119,7 +121,7 @@ public class DebrisFinder extends Module {
       );
    private final Setting<Boolean> render = this.sgRender
       .add(new BoolSetting.Builder().name("render").description("Draw the boxes.").defaultValue(true).build());
-   private final Setting<ShapeMode> shapeMode = this.sgRender
+   private final Setting<ShapeMode> shapeMode = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("shape-mode"))
                      .description("How the boxes are drawn."))
@@ -127,7 +129,7 @@ public class DebrisFinder extends Module {
                .visible(this.render::get))
             .build()
       );
-   private final Setting<Integer> fillOpacity = this.sgRender
+   private final Setting<Integer> fillOpacity = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("fill-opacity")
@@ -154,16 +156,14 @@ public class DebrisFinder extends Module {
             .defaultValue(new SettingColor(255, 70, 110, 255))
             .build()
       );
-   private final Setting<Boolean> tracers = this.sgRender
-      .add(new BoolSetting.Builder().name("tracers").description("Draw a line from you to each find.").defaultValue(false).build());
-   private final Setting<Boolean> chunkTracers = this.sgRender
+   private final Setting<DebrisFinder.Tracers> tracerMode = this.sgRender
       .add(
-         new BoolSetting.Builder()
-            .name("chunk-tracers")
+         new EnumSetting.Builder<DebrisFinder.Tracers>()
+            .name("tracer-mode")
             .description(
-               "Draw a line from you to the hidden debris in each of the nearest few chunks that have some - a short list to fly to, where tracers draws a line to every find."
+               "Lines from you: to Every find, or to Chunks - the nearest few chunks that have hidden debris, a short list to fly to. Both draws both."
             )
-            .defaultValue(false)
+            .defaultValue(DebrisFinder.Tracers.Off)
             .build()
       );
    private final Setting<Integer> chunkTracerCount = this.sgRender
@@ -174,7 +174,7 @@ public class DebrisFinder extends Module {
             .defaultValue(3)
             .range(1, 8)
             .sliderRange(1, 8)
-            .visible(this.chunkTracers::get)
+            .visible(this::chunkTracersOn)
             .build()
       );
    private final Setting<Integer> tracerOpacity = this.sgRender
@@ -185,10 +185,10 @@ public class DebrisFinder extends Module {
             .defaultValue(100)
             .range(0, 100)
             .sliderRange(0, 100)
-            .visible(() -> this.tracers.get() || this.chunkTracers.get())
+            .visible(() -> this.tracerMode.get() != DebrisFinder.Tracers.Off)
             .build()
       );
-   private final Setting<Boolean> distanceFade = this.sgRender
+   private final Setting<Boolean> distanceFade = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("distance-fade")
@@ -218,14 +218,14 @@ public class DebrisFinder extends Module {
             .visible(this.distanceFade::get)
             .build()
       );
-   private final Setting<DebrisFinder.Sort> sort = this.sgRender
+   private final Setting<DebrisFinder.Sort> sort = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("sort"))
                   .description("Which finds max-render keeps. Deepest puts the low ones first: most debris sits below y 24, in bigger veins."))
                .defaultValue(DebrisFinder.Sort.Nearest))
             .build()
       );
-   private final Setting<Integer> maxRender = this.sgRender
+   private final Setting<Integer> maxRender = this.sgAdvanced
       .add(new IntSetting.Builder().name("max-render").description("Draw at most this many finds.").defaultValue(200).min(1).sliderRange(10, 1000).build());
    private final ConcurrentLinkedQueue<DebrisFinder.Result> results = new ConcurrentLinkedQueue<>();
    private ExecutorService scanner;
@@ -272,6 +272,15 @@ public class DebrisFinder extends Module {
          "debris-finder",
          "Finds ancient debris: draws the debris the server sends, and boxes the spots whose block list still names debris after the anti-xray painted it over."
       );
+      // tracers + chunk-tracers (two switches) became tracer-mode
+      this.settings.legacy("tracers", tag -> this.oldTracer(true, tag.getBooleanOr("value", false)));
+      this.settings.legacy("chunk-tracers", tag -> this.oldTracer(false, tag.getBooleanOr("value", false)));
+   }
+
+   private void oldTracer(boolean every, boolean on) {
+      boolean e = every ? on : this.everyTracersOn();
+      boolean c = every ? this.chunkTracersOn() : on;
+      this.tracerMode.set(e ? (c ? DebrisFinder.Tracers.Both : DebrisFinder.Tracers.Every) : (c ? DebrisFinder.Tracers.Chunks : DebrisFinder.Tracers.Off));
    }
 
    @Override
@@ -725,7 +734,7 @@ public class DebrisFinder extends Module {
    }
 
    private List<DebrisFinder.Draw> nearestChunks(List<DebrisFinder.Draw> all) {
-      if (!this.chunkTracers.get()) {
+      if (!this.chunkTracersOn()) {
          return List.of();
       } else {
          Long2ObjectOpenHashMap<DebrisFinder.Draw> best = new Long2ObjectOpenHashMap();
@@ -814,7 +823,7 @@ public class DebrisFinder extends Module {
    @EventHandler
    private void onRender3D(Render3DEvent event) {
       List<DebrisFinder.Draw> list = this.draws;
-      if (!list.isEmpty() && (this.render.get() || this.tracers.get() || this.chunkTracers.get())) {
+      if (!list.isEmpty() && (this.render.get() || this.everyTracersOn() || this.chunkTracersOn())) {
          SettingColor h = this.hiddenColor.get();
          SettingColor e = this.exactColor.get();
          this.hiddenLine.set((Color)h);
@@ -833,7 +842,7 @@ public class DebrisFinder extends Module {
          }
 
          Vec3 from = RenderUtils.center;
-         boolean drawTracers = this.tracers.get() && from != null && this.tracerOpacity.get() > 0;
+         boolean drawTracers = this.everyTracersOn() && from != null && this.tracerOpacity.get() > 0;
          boolean fade = this.distanceFade.get();
          SettingColor far = this.farColor.get();
          double fadeAt = this.fadeDistance.get().intValue();
@@ -862,7 +871,7 @@ public class DebrisFinder extends Module {
             }
          }
 
-         if (this.chunkTracers.get() && from != null && this.tracerOpacity.get() > 0) {
+         if (this.chunkTracersOn() && from != null && this.tracerOpacity.get() > 0) {
             for (DebrisFinder.Draw d : this.chunkTargets) {
                float t = fade ? (float)Math.min(1.0, Math.sqrt(d.distSq()) / fadeAt) : 0.0F;
                shade(h, fade ? far : h, t, this.tracerOpacity.get(), this.fadeTracer);
@@ -949,6 +958,23 @@ public class DebrisFinder extends Module {
    }
 
    private record Result(int generation, long chunk, long time, List<DebrisFinder.Spot> spots) {
+   }
+
+   public static enum Tracers {
+      Off,
+      Every,
+      Chunks,
+      Both;
+   }
+
+   private boolean everyTracersOn() {
+      DebrisFinder.Tracers m = this.tracerMode.get();
+      return m == DebrisFinder.Tracers.Every || m == DebrisFinder.Tracers.Both;
+   }
+
+   private boolean chunkTracersOn() {
+      DebrisFinder.Tracers m = this.tracerMode.get();
+      return m == DebrisFinder.Tracers.Chunks || m == DebrisFinder.Tracers.Both;
    }
 
    public static enum Sort {

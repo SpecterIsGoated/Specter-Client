@@ -62,9 +62,10 @@ public class WhereAreYou extends Module {
 
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgPosition = this.settings.createGroup("Position");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> showMap = this.sgGeneral
       .add(new BoolSetting.Builder().name("map").description("Show the DonutSMP goliath map with you marked on it.").defaultValue(true).build());
-   private final Setting<Integer> cellSize = this.sgGeneral
+   private final Setting<Integer> cellSize = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("map-detail")
@@ -75,7 +76,7 @@ public class WhereAreYou extends Module {
             .visible(this.showMap::get)
             .build()
       );
-   private final Setting<Boolean> regionNumbers = this.sgGeneral
+   private final Setting<Boolean> regionNumbers = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("region-numbers")
@@ -84,7 +85,7 @@ public class WhereAreYou extends Module {
             .visible(this.showMap::get)
             .build()
       );
-   private final Setting<Boolean> regionBorders = this.sgGeneral
+   private final Setting<Boolean> regionBorders = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("region-borders")
@@ -93,7 +94,7 @@ public class WhereAreYou extends Module {
             .visible(this.showMap::get)
             .build()
       );
-   private final Setting<Boolean> legend = this.sgGeneral
+   private final Setting<Boolean> legend = this.sgAdvanced
       .add(new BoolSetting.Builder().name("legend").description("List what each map colour means.").defaultValue(true).visible(this.showMap::get).build());
    private final Setting<Boolean> tags = this.sgGeneral
       .add(
@@ -199,7 +200,7 @@ public class WhereAreYou extends Module {
       matrices.pushMatrix();
       matrices.translate(Math.round(this.spot.x()), Math.round(this.spot.y()));
       matrices.scale(s, s);
-      PurpleCard.card(ctx, 0, 0, boxWidth, boxHeight);
+      com.jfant.specter.render.HudCards.background(ctx, this.spot, 0, 0, boxWidth, boxHeight);
       matrices.translate(PAD, PAD);
       int mapTop = (height - mapSize) / 2;
       int infoX = map ? mapSize + GAP : 0;

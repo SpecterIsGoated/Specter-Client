@@ -17,14 +17,60 @@ import net.minecraft.nbt.Tag;
 import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 
 public class Settings implements ISerializable<Settings>, Iterable<SettingGroup> {
     private SettingGroup defaultGroup;
     private boolean invalidate;
 
     public final List<SettingGroup> groups = new ArrayList<>(1);
+
+    // Saved-key migration. old key -> current key / old key -> custom loader
+    private final Map<String, String> aliases = new HashMap<>();
+    private final Map<String, Consumer<CompoundTag>> legacy = new HashMap<>();
+
+    /**
+     * Declares that the setting saved under {@code oldName} is now called {@code newName}.
+     * Several old names may point at one new setting (a merge); when the new name is itself present
+     * in the saved data it wins and the aliases are skipped. The setting may also have moved to a
+     * different group, groups are not part of the lookup for aliases. Names are matched case-sensitively
+     * like the saved keys.
+     */
+    public Settings alias(String oldName, String newName) {
+        if (oldName != null && newName != null && !oldName.equals(newName)) aliases.put(oldName, newName);
+        return this;
+    }
+
+    /** Several old names for one setting (first argument is the NEW name), see {@link #alias(String, String)}. */
+    public Settings merge(String newName, String... oldNames) {
+        for (String old : oldNames) alias(old, newName);
+        return this;
+    }
+
+    /**
+     * Custom migration for a removed or reshaped key. {@code loader} gets the whole saved setting tag
+     * (including its "name" and "value" entries) and applies it however it wants, for example turning
+     * two old toggles into one enum. Only runs when the old key is not a live setting.
+     */
+    public Settings legacy(String oldName, Consumer<CompoundTag> loader) {
+        if (oldName != null && loader != null) legacy.put(oldName, loader);
+        return this;
+    }
+
+    /** Documents keys that were removed on purpose. Unknown keys are ignored anyway, this only wins over aliases and moves. */
+    public Settings removed(String... oldNames) {
+        for (String old : oldNames) {
+            aliases.remove(old);
+            legacy.put(old, tag -> {});
+        }
+        return this;
+    }
 
     public void onActivated() {
         for (SettingGroup group : groups) {
@@ -172,13 +218,56 @@ public class Settings implements ISerializable<Settings>, Iterable<SettingGroup>
 
         ListTag groupsTag = tag.getListOrEmpty("groups");
 
+        // Pass 1: exact matches (same group and name), remember which settings got their own saved value.
+        // Entries that did not match are kept for pass 2.
+        Set<Setting<?>> loaded = new HashSet<>();
+        List<CompoundTag> pending = new ArrayList<>();
+
         for (Tag t : groupsTag) {
-            CompoundTag groupTag = (CompoundTag) t;
+            if (!(t instanceof CompoundTag groupTag)) continue;
 
             SettingGroup sg = getGroup(groupTag.getStringOr("name", ""));
-            if (sg != null) sg.fromTag(groupTag);
+            if (sg != null) sg.sectionExpanded = groupTag.getBooleanOr("sectionExpanded", false);
+
+            for (Tag st : groupTag.getListOrEmpty("settings")) {
+                if (!(st instanceof CompoundTag settingTag)) continue;
+
+                Setting<?> setting = sg == null ? null : sg.get(settingTag.getStringOr("name", ""));
+                if (setting != null) {
+                    setting.fromTag(settingTag);
+                    loaded.add(setting);
+                } else {
+                    pending.add(settingTag);
+                }
+            }
+        }
+
+        // Pass 2: renamed, merged, moved or removed keys.
+        for (CompoundTag settingTag : pending) {
+            String old = settingTag.getStringOr("name", "");
+
+            Consumer<CompoundTag> loader = legacy.get(old);
+            if (loader != null) {
+                loader.accept(settingTag);
+                continue;
+            }
+
+            String target = aliases.get(old);
+            Setting<?> setting = find(target != null ? target : old);
+            if (setting == null || !loaded.add(setting)) continue; // removed key, or the new key already has its own value
+
+            setting.fromTag(settingTag);
         }
 
         return this;
+    }
+
+    /** Exact (case sensitive) lookup across all groups, null when absent. */
+    private Setting<?> find(String name) {
+        for (SettingGroup sg : this) {
+            Setting<?> setting = sg.get(name);
+            if (setting != null) return setting;
+        }
+        return null;
     }
 }

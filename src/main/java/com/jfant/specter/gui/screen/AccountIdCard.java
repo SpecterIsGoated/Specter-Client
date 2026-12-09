@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.SpecterCore;
 import java.util.UUID;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,19 +29,19 @@ final class AccountIdCard extends Card {
 
    @Override
    void content(GuiGraphicsExtractor ctx, int mx, int my, boolean hover) {
-      Ui.text(ctx, Ui.fit(this.label, this.w - 12), this.x + 6, this.y + 4, -1911561);
+      Ui.text(ctx, Ui.fit(this.label, this.w - 12), this.x + 6, this.y + 4, Pal.text);
       String line;
       int color;
       if (System.currentTimeMillis() - this.copiedAt < 1500L) {
          line = "Copied";
-         color = -7278960;
+         color = Pal.success;
       } else if (this.shown()) {
          UUID id = SpecterCore.mc.getUser().getProfileId();
          line = id == null ? "No account ID" : id.toString();
          color = -1;
       } else {
          line = "Hidden - click to show";
-         color = -4149795;
+         color = Pal.textDim;
       }
       Ui.text(ctx, Ui.fit(line, this.w - 12), this.x + 6, this.y + 17, color);
    }

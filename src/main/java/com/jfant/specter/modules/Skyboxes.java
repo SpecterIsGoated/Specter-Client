@@ -45,6 +45,16 @@ public class Skyboxes extends Module {
             .sliderRange(0.2, 2.0)
             .build()
       );
+   private final Setting<Double> animation = this.sgGeneral
+      .add(
+         new DoubleSetting.Builder()
+            .name("animation")
+            .description("How much the sky moves: drifting clouds, twinkling stars, shimmering water, pulsing lights. 0 = still.")
+            .defaultValue(1.0)
+            .range(0.0, 2.0)
+            .sliderRange(0.0, 2.0)
+            .build()
+      );
 
    public Skyboxes() {
       super(SpecterClientAddon.VISUALS, "skybox", "A 360 degree photo sky around you: tropical beach, Tokyo cherry blossoms, Saturn in space and more. Only you see it.");
@@ -73,6 +83,11 @@ public class Skyboxes extends Module {
 
    public static float brightness() {
       return instance == null ? 1.0F : instance.brightness.get().floatValue();
+   }
+
+   /** Strength of the sky's animation (its _anim mask), 0 = still. */
+   public static float animation() {
+      return instance == null ? 1.0F : instance.animation.get().floatValue();
    }
 
    /** Whether the panorama replaces the sky right now (overworld-style sky, picture loaded). */

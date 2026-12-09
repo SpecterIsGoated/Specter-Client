@@ -7,7 +7,7 @@ import com.jfant.specter.core.events.packets.InventoryEvent;
 import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.events.world.TickEvent;
 import com.jfant.specter.core.utils.player.InvUtils;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import java.util.ArrayList;
 import java.util.List;
 import meteordevelopment.orbit.EventHandler;
@@ -279,7 +279,7 @@ public final class InvSync {
                   if (waitSince == 0L) {
                      waitSince = now;
                   }
-               } else if (!PvpLock.actedThisTick()) {
+               } else if (ActionClaim.canClick(clickPriority(job))) {
                   waitSince = 0L;
                   send(job, step, now, p, handler);
                   stepIndex++;
@@ -292,6 +292,10 @@ public final class InvSync {
             }
          }
       }
+   }
+
+   private static ActionClaim.Priority clickPriority(InvJob job) {
+      return job.priority == InvJob.Priority.EMERGENCY ? ActionClaim.Priority.EMERGENCY : ActionClaim.Priority.REACTIVE;
    }
 
    private static void allSent(InvJob job, long now) {
@@ -312,7 +316,7 @@ public final class InvSync {
    private static void send(InvJob job, InvJob.Step step, long now, LocalPlayer p, InventoryMenu handler) {
       if (step.kind == InvJob.Kind.SELECT) {
          InvUtils.swap(step.slot, false);
-         PvpLock.claimTick();
+         ActionClaim.claimTick(clickPriority(job));
       } else {
          int size = handler.slots.size();
          ItemStack[] before = new ItemStack[size];
@@ -323,7 +327,7 @@ public final class InvSync {
 
          ItemStack cursorBefore = handler.getCarried().copy();
          SpecterCore.mc.gameMode.handleContainerInput(handler.containerId, step.slot, step.button, step.type, p);
-         PvpLock.claimTick();
+         ActionClaim.claimTick(clickPriority(job));
          List<Integer> changed = new ArrayList<>();
 
          for (int i = 0; i < size; i++) {

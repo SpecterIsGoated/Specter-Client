@@ -60,8 +60,9 @@ import net.minecraft.world.level.block.state.properties.Property;
 public class RedstoneOptimizer extends Module {
    private static RedstoneOptimizer instance;
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Redstone");
    private final SettingGroup sgEffects = this.settings.createGroup("Particles & Pistons");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
 
    private final Setting<Boolean> dust = this.sgGeneral
       .add(
@@ -87,7 +88,7 @@ public class RedstoneOptimizer extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> interval = this.sgGeneral
+   private final Setting<Integer> interval = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("update-interval")

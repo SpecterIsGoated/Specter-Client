@@ -393,7 +393,7 @@ public class GhostFreecam extends Module {
       matrices.translate(Math.round(px), Math.round(py));
       matrices.scale(s, s);
       PurpleCard.card(ctx, 0, 0, w, h);
-      CardText.draw(ctx, this.popup, 8.0F, 5.0F, -1, true);
+      CardText.draw(ctx, this.popup, 8.0F, 5.0F, com.jfant.specter.gui.theme.Pal.hudText, true);
       matrices.popMatrix();
    }
 
@@ -415,24 +415,24 @@ public class GhostFreecam extends Module {
       matrices.pushMatrix();
       matrices.translate(Math.round(cx), Math.round(cy));
       matrices.scale(s, s);
-      PurpleCard.card(ctx, 0, 0, boxWidth, boxHeight);
+      com.jfant.specter.render.HudCards.background(ctx, this.spot, 0, 0, boxWidth, boxHeight);
       matrices.translate(7.0F, 7.0F);
-      CardText.draw(ctx, "Ghost Freecam", 0.0F, 0.0F, -1065473, true);
-      ctx.fill(0, 11, this.infoWidth, 12, 1440926975);
+      CardText.draw(ctx, "Ghost Freecam", 0.0F, 0.0F, com.jfant.specter.gui.theme.Pal.hudLabel, true);
+      ctx.fill(0, 11, this.infoWidth, 12, com.jfant.specter.gui.theme.Pal.divider);
       int rowY = 15;
 
       for (GhostFreecam.Row r : this.rows) {
-         CardText.draw(ctx, r.label, 0.0F, (float)rowY, -1911561, true);
+         CardText.draw(ctx, r.label, 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudText, true);
          if (r.paired()) {
             CardText.draw(ctx, r.value, (float)(CardText.width(r.label) + 4), (float)rowY, r.color, true);
             int vx2 = this.infoWidth - CardText.width(r.value2);
             CardText.draw(ctx, r.value2, (float)vx2, (float)rowY, r.color2, true);
-            CardText.draw(ctx, r.label2, (float)(vx2 - 4 - CardText.width(r.label2)), (float)rowY, -1911561, true);
+            CardText.draw(ctx, r.label2, (float)(vx2 - 4 - CardText.width(r.label2)), (float)rowY, com.jfant.specter.gui.theme.Pal.hudText, true);
          } else {
             int vx = this.infoWidth - r.valueWidth(tr);
             CardText.draw(ctx, r.value, (float)vx, (float)rowY, r.color, true);
             if (!r.extra.isEmpty()) {
-               CardText.draw(ctx, r.extra, (float)(vx + CardText.width(r.value) + 4), (float)rowY, -4149795, true);
+               CardText.draw(ctx, r.extra, (float)(vx + CardText.width(r.value) + 4), (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
             }
          }
 

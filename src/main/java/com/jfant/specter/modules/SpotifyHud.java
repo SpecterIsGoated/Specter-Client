@@ -272,7 +272,7 @@ public class SpotifyHud extends Module {
          matrices.pushMatrix();
          matrices.translate(Math.round(x), Math.round(cardY));
          matrices.scale(s, s);
-         PurpleCard.card(ctx, 0, 0, boxWidth, boxHeight);
+         com.jfant.specter.render.HudCards.background(ctx, this.spot, 0, 0, boxWidth, boxHeight);
          this.artShown = showArt;
          if (showArt) {
             set(this.artBox, 7, 7, 36, 36);
@@ -347,7 +347,7 @@ public class SpotifyHud extends Module {
                String line = k >= 0 && k < lrc.size() ? (lrc.line(k).gap() ? "..." : lrc.line(k).text()) : (k == index ? "..." : "");
                String text = clip(tr, line, maxWidth);
                if (!text.isEmpty()) {
-                  int color = lerpColor(-1, -7374667, Math.min(1.0F, distance));
+                  int color = lerpColor(com.jfant.specter.gui.theme.Pal.hudText, -7374667, Math.min(1.0F, distance));
                   int argb = Math.round(alpha * (color >>> 24)) << 24 | color & 16777215;
                   CardText.draw(ctx, text, (boxWidth - CardText.width(text)) / 2.0F, middle + row * 10.0F, argb, true);
                }
@@ -400,12 +400,12 @@ public class SpotifyHud extends Module {
    }
 
    private void drawArt(GuiGraphicsExtractor ctx, int x, int y, boolean hasTrack, boolean playing, boolean hovered) {
-      PurpleCard.fillRounded(ctx, x - 1, y - 1, x + 36 + 1, y + 36 + 1, 4, 15, -1333837902, -1333837902);
+      PurpleCard.fillRounded(ctx, x - 1, y - 1, x + 36 + 1, y + 36 + 1, 4, 15, com.jfant.specter.gui.theme.Pal.edge, com.jfant.specter.gui.theme.Pal.edge);
       if (this.artTexture != null) {
          ctx.blit(RenderPipelines.GUI_TEXTURED, ART_TEXTURE, x, y, 0.0F, 0.0F, 36, 36, 36, 36);
          PurpleCard.maskCorners(ctx, x, y, x + 36, y + 36, 3, -1333837902);
       } else {
-         PurpleCard.fillRounded(ctx, x, y, x + 36, y + 36, 3, 15, -2145973978, -2145973978);
+         PurpleCard.fillRounded(ctx, x, y, x + 36, y + 36, 3, 15, com.jfant.specter.gui.theme.Pal.inset, com.jfant.specter.gui.theme.Pal.inset);
       }
 
       if (hasTrack) {
@@ -528,7 +528,7 @@ public class SpotifyHud extends Module {
    private void drawText(GuiGraphicsExtractor ctx, Font tr, SpotifyHud.Labels labels, int x, int y, int maxWidth) {
       CardText.draw(ctx, labels.status(), (float)x, (float)y, labels.statusColor(), true);
       this.drawTitle(ctx, tr, labels.title(), x, y + 12, maxWidth);
-      CardText.draw(ctx, clip(tr, labels.artist(), maxWidth), (float)x, (float)(y + 24), -1911561, true);
+      CardText.draw(ctx, clip(tr, labels.artist(), maxWidth), (float)x, (float)(y + 24), com.jfant.specter.gui.theme.Pal.hudText, true);
    }
 
    private void drawTitle(GuiGraphicsExtractor ctx, Font tr, String title, int x, int y, int maxWidth) {
@@ -540,7 +540,7 @@ public class SpotifyHud extends Module {
 
       int titleWidth = CardText.width(title);
       if (titleWidth <= maxWidth) {
-         CardText.draw(ctx, title, (float)x, (float)y, -1, true);
+         CardText.draw(ctx, title, (float)x, (float)y, com.jfant.specter.gui.theme.Pal.hudText, true);
       } else {
          int travel = titleWidth + 24;
          float offset = Math.max(0.0F, (float)(now - this.marqueeSince - 2000L) * 25.0F / 1000.0F);
@@ -550,8 +550,8 @@ public class SpotifyHud extends Module {
          }
 
          ctx.enableScissor(x, y - 1, x + maxWidth, y + 9);
-         CardText.draw(ctx, title, (float)(x - Math.round(offset)), (float)y, -1, true);
-         CardText.draw(ctx, title, (float)(x - Math.round(offset) + travel), (float)y, -1, true);
+         CardText.draw(ctx, title, (float)(x - Math.round(offset)), (float)y, com.jfant.specter.gui.theme.Pal.hudText, true);
+         CardText.draw(ctx, title, (float)(x - Math.round(offset) + travel), (float)y, com.jfant.specter.gui.theme.Pal.hudText, true);
          ctx.disableScissor();
       }
    }
@@ -581,7 +581,7 @@ public class SpotifyHud extends Module {
          this.bars[i] = this.bars[i] + (target - this.bars[i]) * ease;
          int height = Math.clamp((long)Math.round(this.bars[i]), 1, 10);
          int barX = startX + i * unit;
-         ctx.fillGradient(barX, bottom - height, barX + 2, bottom, PurpleCard.lerp(-10806072, -1065473, height / 10.0F), -10806072);
+         ctx.fillGradient(barX, bottom - height, barX + 2, bottom, PurpleCard.lerp(-10806072, com.jfant.specter.gui.theme.Pal.hudLabel, height / 10.0F), -10806072);
       }
    }
 
@@ -589,19 +589,19 @@ public class SpotifyHud extends Module {
       String elapsed = positionMs >= 0 ? time(positionMs) : "-:--";
       String total = lengthMs > 0 ? time(lengthMs) : "-:--";
       int totalWidth = CardText.width(total);
-      CardText.draw(ctx, elapsed, (float)x, (float)y, -4149795, true);
-      CardText.draw(ctx, total, (float)(x + innerWidth - totalWidth), (float)y, -4149795, true);
+      CardText.draw(ctx, elapsed, (float)x, (float)y, com.jfant.specter.gui.theme.Pal.hudDim, true);
+      CardText.draw(ctx, total, (float)(x + innerWidth - totalWidth), (float)y, com.jfant.specter.gui.theme.Pal.hudDim, true);
       int barLeft = x + CardText.width(elapsed) + 6;
       int barRight = x + innerWidth - totalWidth - 6;
       if (barRight - barLeft >= 10) {
          int barTop = y + 2;
          int barBottom = y + 6;
-         PurpleCard.fillRounded(ctx, barLeft, barTop, barRight, barBottom, 2, 15, -1333837902, -1333837902);
+         PurpleCard.fillRounded(ctx, barLeft, barTop, barRight, barBottom, 2, 15, com.jfant.specter.gui.theme.Pal.edge, com.jfant.specter.gui.theme.Pal.edge);
          if (positionMs >= 0 && lengthMs > 0) {
             float done = Math.clamp((float)positionMs / lengthMs, 0.0F, 1.0F);
             int fillRight = barLeft + Math.max(4, Math.round((barRight - barLeft) * done));
-            PurpleCard.fillRounded(ctx, barLeft, barTop, fillRight, barBottom, 2, 15, -1065473, -4178720);
-            ctx.fill(fillRight - 2, barTop - 1, fillRight, barBottom + 1, -1);
+            PurpleCard.fillRounded(ctx, barLeft, barTop, fillRight, barBottom, 2, 15, com.jfant.specter.gui.theme.Pal.hudLabel, -4178720);
+            ctx.fill(fillRight - 2, barTop - 1, fillRight, barBottom + 1, com.jfant.specter.gui.theme.Pal.hudText);
          }
       }
    }

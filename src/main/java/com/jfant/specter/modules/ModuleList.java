@@ -83,7 +83,7 @@ public class ModuleList extends Module {
                   extra = null;
                }
 
-               this.rows.add(row(tr, module.title, -1, extra, -4149795, 4));
+               this.rows.add(row(tr, module.title, com.jfant.specter.gui.theme.Pal.hudText, extra, com.jfant.specter.gui.theme.Pal.hudDim, 4));
             }
          }
 
@@ -91,11 +91,11 @@ public class ModuleList extends Module {
             this.rows.sort(ORDER);
             int active = this.rows.size();
             if (this.rows.isEmpty()) {
-               this.rows.add(row(tr, "Nothing else on", -4149795, null, 0, 0));
+               this.rows.add(row(tr, "Nothing else on", com.jfant.specter.gui.theme.Pal.hudDim, null, 0, 0));
             }
 
             if (this.header.get()) {
-               this.rows.addFirst(row(tr, "Modules", -1065473, active == 0 ? "None" : active + " on", active == 0 ? -4149795 : -1, 8));
+               this.rows.addFirst(row(tr, "Modules", com.jfant.specter.gui.theme.Pal.hudLabel, active == 0 ? "None" : active + " on", active == 0 ? com.jfant.specter.gui.theme.Pal.hudDim : com.jfant.specter.gui.theme.Pal.hudText, 8));
             }
 
             int listWidth = 0;
@@ -124,7 +124,7 @@ public class ModuleList extends Module {
                matrices.pushMatrix();
                matrices.translate(slide, rowTop - top);
                QuadBatch.pushAlpha(in);
-               PurpleCard.bubble(ctx, left, top, left + width, top + 15);
+               com.jfant.specter.render.HudCards.row(ctx, this.spot, left, top, left + width, top + 15, right);
                CardText.draw(ctx, row.text(), (float)(left + 5), (float)(top + 4), row.color(), true);
                if (row.extra() != null) {
                   CardText.draw(ctx, row.extra(), (float)(left + 5 + row.width() - CardText.width(row.extra())), (float)(top + 4), row.extraColor(), true);

@@ -25,6 +25,7 @@ public class Snowfall extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgWorld = this.settings.createGroup("In The World");
    private final SettingGroup sgScreen = this.settings.createGroup("Across The Screen");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Snowfall.Where> where = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("where"))
@@ -45,7 +46,7 @@ public class Snowfall extends Module {
    private final Setting<Double> intensity = this.sgGeneral
       .add(
          new DoubleSetting.Builder()
-            .name("intensity")
+            .name("fall-speed")
             .description("How fast it comes down: a gentle fall up to driving snow.")
             .defaultValue(1.0)
             .range(0.2, 3.0)
@@ -70,7 +71,7 @@ public class Snowfall extends Module {
                .visible(() -> this.where.get() != Snowfall.Where.Screen))
             .build()
       );
-   private final Setting<Integer> radius = this.sgWorld
+   private final Setting<Integer> radius = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("radius")
@@ -81,7 +82,7 @@ public class Snowfall extends Module {
             .visible(() -> this.where.get() != Snowfall.Where.Screen)
             .build()
       );
-   private final Setting<Boolean> openSkyOnly = this.sgWorld
+   private final Setting<Boolean> openSkyOnly = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("open-sky-only")
@@ -101,7 +102,7 @@ public class Snowfall extends Module {
             .visible(() -> this.where.get() != Snowfall.Where.World)
             .build()
       );
-   private final Setting<Double> flakeSize = this.sgScreen
+   private final Setting<Double> flakeSize = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("flake-size")
@@ -112,7 +113,7 @@ public class Snowfall extends Module {
             .visible(() -> this.where.get() != Snowfall.Where.World)
             .build()
       );
-   private final Setting<Double> screenOpacity = this.sgScreen
+   private final Setting<Double> screenOpacity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("opacity")
@@ -123,7 +124,7 @@ public class Snowfall extends Module {
             .visible(() -> this.where.get() != Snowfall.Where.World)
             .build()
       );
-   private final Setting<Boolean> hideInMenus = this.sgScreen
+   private final Setting<Boolean> hideInMenus = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("hide-in-menus")
@@ -144,6 +145,7 @@ public class Snowfall extends Module {
          "snowfall",
          "Snow: real flakes falling in the world around you, flakes drifting across your screen, or both. Only you see it."
       );
+      this.settings.alias("intensity", "fall-speed");
    }
 
    @Override

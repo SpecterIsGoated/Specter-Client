@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.jfant.specter.anim.Animator;
 import com.jfant.specter.anim.Channel;
@@ -52,13 +53,13 @@ final class TextField implements Focusable {
       this.w = w;
       this.h = h;
       boolean focused = this.focused();
-      PurpleCard.fillRounded(ctx, x, y, x + w, y + h, 3, 15, -1609759464, -1609759464);
+      PurpleCard.fillRounded(ctx, x, y, x + w, y + h, 3, 15, Pal.field, Pal.field);
       float lit = Ui.hover(this, "focus", focused);
       if (lit > 0.01F) {
-         PurpleCard.fillRounded(ctx, x - 1, y - 1, x + w + 1, y + h + 1, 4, 15, Ui.alpha(822046407, lit), Ui.alpha(822046407, lit));
+         PurpleCard.fillRounded(ctx, x - 1, y - 1, x + w + 1, y + h + 1, 4, 15, Ui.alpha(Pal.a(Pal.accent, 0x30), lit), Ui.alpha(Pal.a(Pal.accent, 0x30), lit));
       }
 
-      int edge = Ui.mix(-1333837902, -37177, lit);
+      int edge = Ui.mix(Pal.edge, Pal.accent, lit);
       PurpleCard.strokeRounded(ctx, x, y, x + w, y + h, 3, edge, edge);
       int inner = w - 8;
       int caretPx = Ui.width(this.text.substring(0, this.cursor));
@@ -77,22 +78,22 @@ final class TextField implements Focusable {
       int textY = Ui.textY(y, h);
       ctx.enableScissor(x + 3, y, x + w - 3, y + h);
       if (this.text.isEmpty() && !focused) {
-         Ui.text(ctx, this.placeholder, x + 4, textY, -1597985315);
+         Ui.text(ctx, this.placeholder, x + 4, textY, Pal.a(Pal.textDim, 0xA0));
       } else {
          if (focused && this.cursor != this.anchor) {
             int from = Ui.width(this.text.substring(0, Math.min(this.cursor, this.anchor))) - this.scrollX;
             int to = Ui.width(this.text.substring(0, Math.max(this.cursor, this.anchor))) - this.scrollX;
-            Ui.fill(ctx, x + 4 + from, y + 2, x + 4 + to, y + h - 2, -2130743609);
+            Ui.fill(ctx, x + 4 + from, y + 2, x + 4 + to, y + h - 2, Pal.a(Pal.accent, 0x80));
          }
 
-         Ui.text(ctx, this.text, x + 4 - this.scrollX, textY, -1);
+         Ui.text(ctx, this.text, x + 4 - this.scrollX, textY, Pal.textStrong);
          if (focused) {
             float at = Animator.follow(this, "caret", caretPx - this.scrollX, 0.07, Channel.GUI);
             boolean still = Math.abs(at - (caretPx - this.scrollX)) < 0.5F;
             double beat = Motion.now() * 3.141592653589793 / 0.55;
             float glow = still ? 0.35F + 0.65F * (float)(0.5 + 0.5 * Math.cos(beat)) : 1.0F;
             int cx = x + 4 + Math.round(at);
-            Ui.fill(ctx, cx, y + 2, cx + 1, y + h - 2, Ui.alpha(-1, glow));
+            Ui.fill(ctx, cx, y + 2, cx + 1, y + h - 2, Ui.alpha(Pal.textStrong, glow));
          }
       }
 

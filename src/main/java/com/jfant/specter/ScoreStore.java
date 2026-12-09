@@ -57,6 +57,9 @@ public class ScoreStore {
    private final Long2DoubleOpenHashMap glowHeat = new Long2DoubleOpenHashMap();
    private final LongOpenHashSet budVetoes = new LongOpenHashSet();
    private final LongOpenHashSet heatSources = new LongOpenHashSet();
+   // Signal health: how often each indicator contributed something new this session, and when it last did
+   private final long[] signalHits = new long[Indicator.COUNT];
+   private final long[] signalLastMs = new long[Indicator.COUNT];
    private final LongOpenHashSet scannedScratch = new LongOpenHashSet();
    private long[] keysScratch = new long[0];
    private int[][] countsScratch = new int[0][];
@@ -74,13 +77,14 @@ public class ScoreStore {
    }
 
    public void merge(long key, int[] counts) {
-      this.merge(key, counts, Memory.join());
+      this.merge(key, counts, Memory.join(), true);
    }
 
-   private void merge(long key, int[] counts, int stamp) {
+   private void merge(long key, int[] counts, int stamp, boolean live) {
       synchronized (this.lock) {
          this.stamps.put(key, Math.max(this.stamps.getOrDefault(key, -2147483648), stamp));
          int[] old = (int[])this.chunks.get(key);
+         if (live) this.noteSignals(old, counts);
          if (old != null) {
             if (covers(old, counts)) {
                return;
@@ -105,10 +109,45 @@ public class ScoreStore {
 
          int[] next = (int[])counts.clone();
          next[ordinal] = count;
+         this.noteSignals(counts, next);
          this.chunks.put(key, next);
       }
 
       this.dirty.set(true);
+   }
+
+   /** Call under the lock. Counts every indicator that grew in this update. */
+   private void noteSignals(int[] old, int[] next) {
+      long now = System.currentTimeMillis();
+      for (int i = 0; i < next.length && i < this.signalHits.length; i++) {
+         if (next[i] > (old != null && i < old.length ? old[i] : 0)) {
+            this.signalHits[i]++;
+            this.signalLastMs[i] = now;
+         }
+      }
+   }
+
+   /** One line per visible indicator: how many chunks it flagged this session and how long ago it last fired. */
+   public java.util.List<String> signalHealth() {
+      java.util.List<String> lines = new java.util.ArrayList<>();
+      long now = System.currentTimeMillis();
+      synchronized (this.lock) {
+         for (Indicator indicator : Indicator.VALUES) {
+            if (indicator.hidden) continue;
+            long hits = this.signalHits[indicator.ordinal()];
+            String last = hits == 0 ? "never fired" : "last " + (now - this.signalLastMs[indicator.ordinal()]) / 1000L + "s ago";
+            lines.add(indicator.csvName + ": " + hits + " (" + last + ")" + (indicator.deadOnDonut ? " [patched on DonutSMP]" : ""));
+         }
+      }
+      return lines;
+   }
+
+   /** Forget the counters (a new session / the module was switched on). */
+   public void resetSignals() {
+      synchronized (this.lock) {
+         java.util.Arrays.fill(this.signalHits, 0L);
+         java.util.Arrays.fill(this.signalLastMs, 0L);
+      }
    }
 
    private static boolean covers(int[] old, int[] next) {
@@ -895,7 +934,7 @@ public class ScoreStore {
                                  }
                               }
 
-                              this.merge(key, counts, stamp);
+                              this.merge(key, counts, stamp, false);
                               loaded++;
                            }
                         } catch (NumberFormatException var15) {

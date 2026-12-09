@@ -175,7 +175,7 @@ public final class PhoneInputManager {
          this.os.close();
          return true;
       }
-      if (key == InputConstants.KEY_BACKSPACE) {
+      if (key == InputConstants.KEY_BACKSPACE && !this.appKeyboard()) {
          this.os.back();
          return true;
       }
@@ -185,6 +185,23 @@ public final class PhoneInputManager {
          return this.os.apps().guard(app, "keyPressed", () -> a.keyPressed(key, modifiers), false);
       }
       return false;
+   }
+
+   /** A key going up: only apps that take the whole keyboard care (a web page). */
+   public boolean keyUp(int key, int modifiers) {
+      if (!this.appKeyboard()) return false;
+      PhoneApplicationManager.Running app = this.os.navigation().current();
+      PhoneApplication a = app.app();
+      return this.os.apps().guard(app, "keyReleased", () -> a.keyReleased(key, modifiers), false);
+   }
+
+   /** The app in front takes the whole keyboard right now (and no phone text field is focused). */
+   private boolean appKeyboard() {
+      if (this.os.locked() || this.os.system().shadeOpen() || this.os.navigation().layer() != PhoneNavigationManager.Layer.APP) return false;
+      PhoneApplicationManager.Running app = this.os.navigation().current();
+      if (app == null || app.app() == null) return false;
+      PhoneApplication a = app.app();
+      return this.os.apps().guard(app, "wantsKeyboard", a::wantsKeyboard, false);
    }
 
    public boolean chr(int codePoint) {
@@ -198,10 +215,10 @@ public final class PhoneInputManager {
       return false;
    }
 
-   /** Is some text field taking the keyboard (then the chat key types a letter instead of opening chat)? */
+   /** Is some text field taking the keyboard (then the open key types a letter instead of opening the phone)? */
    public boolean typing() {
       PhoneUi layer = this.layerUi();
-      return layer != null && layer.typing();
+      return layer != null && layer.typing() || this.appKeyboard();
    }
 
    @Nullable

@@ -11,7 +11,10 @@ import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.render.CardText;
+import com.jfant.specter.render.EntityIndex;
 import com.jfant.specter.render.ItemTargets;
+import java.util.HashMap;
+import java.util.Map;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
@@ -33,7 +36,7 @@ public class ItemNametags extends Module {
       ItemEspMarked
    }
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Look");
    private final Setting<Which> which = this.sgGeneral
       .add(
          new EnumSetting.Builder<Which>()
@@ -52,10 +55,35 @@ public class ItemNametags extends Module {
       .add(new BoolSetting.Builder().name("distance-scaling").description("Keep tags readable far away (they shrink less with distance).").defaultValue(true).build());
    private final Setting<Boolean> background = this.sgGeneral
       .add(new BoolSetting.Builder().name("background").description("A dark box behind the text.").defaultValue(true).build());
-   private final Setting<Integer> range = this.sgGeneral
-      .add(new IntSetting.Builder().name("render-distance").description("Only items within this many blocks.").defaultValue(48).range(4, 256).sliderRange(8, 128).build());
 
    private final Vector3d pos = new Vector3d();
+
+   /** Built label per dropped item, so the name string, count concat and width are not redone every frame. */
+   private record Label(ItemStack stack, int count, boolean upper, boolean showCount, String text, int width) {
+   }
+
+   private final Map<Integer, Label> labels = new HashMap<>();
+
+   private Label label(ItemEntity item, ItemStack stack) {
+      boolean upper = this.upperCase.get(), showCount = this.count.get();
+      Label cached = this.labels.get(item.getId());
+      if (cached != null && cached.stack == stack && cached.count == stack.getCount() && cached.upper == upper && cached.showCount == showCount) return cached;
+      if (this.labels.size() > 512) this.labels.clear();
+      String text = ItemTargets.name(stack, upper);
+      if (showCount && stack.getCount() > 1) text = text + " x" + stack.getCount();
+      Label made = new Label(stack, stack.getCount(), upper, showCount, text, CardText.width(text));
+      this.labels.put(item.getId(), made);
+      return made;
+   }
+
+   @Override
+   public void onDeactivate() {
+      this.labels.clear();
+   }
+
+   {
+      this.settings.removed("render-distance");
+   }
 
    public ItemNametags() {
       super(SpecterClientAddon.ESP, "item-nametags", "Shows the name and count of dropped items over them, coloured by rarity.");
@@ -65,10 +93,13 @@ public class ItemNametags extends Module {
    private void onRender2D(Render2DEvent event) {
       if (this.mc.level == null || this.mc.player == null) return;
       ItemEsp esp = ItemEsp.active();
-      double maxSq = (double)this.range.get() * this.range.get();
+      // tags show within half of Item ESP's render-distance (one distance setting for both); 48 blocks when Item ESP is off
+      double reach = esp != null ? Math.max(8, esp.renderDistance() / 2) : 48.0;
+      double maxSq = reach * reach;
       GuiGraphicsExtractor ctx = event.graphics;
-      for (Entity entity : this.mc.level.entitiesForRendering()) {
-         if (!(entity instanceof ItemEntity item) || entity.distanceToSqr(this.mc.player) > maxSq) continue;
+      for (ItemEntity item : EntityIndex.items(this.mc)) {
+         Entity entity = item;
+         if (entity.isRemoved() || entity.distanceToSqr(this.mc.player) > maxSq) continue;
          ItemStack stack = item.getItem();
          int espColor = esp == null ? 0 : esp.colorOf(stack);
          if (this.which.get() == Which.ItemEspMarked && espColor == 0) continue;
@@ -77,17 +108,16 @@ public class ItemNametags extends Module {
          double z = Mth.lerp(event.tickDelta, entity.zo, entity.getZ());
          this.pos.set(x, y, z);
          if (!NametagUtils.to2D(this.pos, this.scale.get(), this.distanceScaling.get())) continue;
-         String text = ItemTargets.name(stack, this.upperCase.get());
-         if (this.count.get() && stack.getCount() > 1) text = text + " x" + stack.getCount();
+         Label label = this.label(item, stack);
          int color = switch (this.colorBy.get()) {
             case Rarity -> ItemTargets.rarityColor(stack);
             case ItemEspColour -> espColor != 0 ? espColor : ItemTargets.rarityColor(stack);
             case White -> 0xFFFFFFFF;
          };
          NametagUtils.begin(this.pos, ctx);
-         int w = CardText.width(text);
+         int w = label.width;
          if (this.background.get()) ctx.fill(-w / 2 - 3, -11, w / 2 + 3, 0, 0x90000000);
-         CardText.draw(ctx, text, -w / 2.0F, -9.0F, color, true);
+         CardText.draw(ctx, label.text, -w / 2.0F, -9.0F, color, true);
          NametagUtils.end(ctx);
       }
    }

@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.anim.Channel;
 import com.jfant.specter.anim.Spring;
 import com.jfant.specter.render.PurpleCard;
@@ -98,19 +99,19 @@ final class SliderCard extends Card implements Ui.Draggable {
       int lineHeight = this.noSlider ? this.h : 16;
       int textY = Ui.textY(this.y + (this.noSlider ? 0 : 1), lineHeight);
       String number = this.format(this.shown());
-      Ui.text(ctx, Ui.fit(this.label, this.w - 12 - Ui.width(number) - 10), this.x + 6, textY, -1911561);
+      Ui.text(ctx, Ui.fit(this.label, this.w - 12 - Ui.width(number) - 10), this.x + 6, textY, Pal.text);
       if (editing) {
          this.edit.render(ctx, this.x + this.w - 6 - 58, this.y + (this.noSlider ? 4 : 3), 58, 12);
       } else {
          boolean overNumber = Ui.in(mx, my, this.numberLeft(number), this.y, this.w - (this.numberLeft(number) - this.x), lineHeight);
-         Ui.textRight(ctx, number, this.x + this.w - 6, textY, Ui.mix(-1, -37177, Ui.hover(this, "number", overNumber)));
+         Ui.textRight(ctx, number, this.x + this.w - 6, textY, Ui.mix(Pal.textStrong, Pal.accent, Ui.hover(this, "number", overNumber)));
       }
 
       if (!this.noSlider) {
          this.barX = this.x + 6;
          this.barW = this.w - 12;
          int barY = this.y + this.h - 10;
-         PurpleCard.fillRounded(ctx, this.barX, barY, this.barX + this.barW, barY + 6, 3, 15, -15463900, -14806986);
+         PurpleCard.fillRounded(ctx, this.barX, barY, this.barX + this.barW, barY + 6, 3, 15, Pal.sliderTrack, Pal.sliderTrack2);
          double fraction = Math.max(0.0, Math.min(1.0, (this.shown() - this.sliderMin) / (this.sliderMax - this.sliderMin)));
          if (this.fill.target() < 0.0 || this.dragging) {
             this.fill.set(fraction);
@@ -119,7 +120,7 @@ final class SliderCard extends Card implements Ui.Draggable {
          double drawn = this.dragging ? fraction : this.fill.follow(fraction);
          int filled = (int)Math.round(this.barW * drawn);
          if (filled > 0) {
-            PurpleCard.fillRounded(ctx, this.barX, barY, this.barX + Math.max(filled, 4), barY + 6, 3, 15, -3645216, -37177);
+            PurpleCard.fillRounded(ctx, this.barX, barY, this.barX + Math.max(filled, 4), barY + 6, 3, 15, Pal.accent2, Pal.accent);
          }
 
          int knobX = this.barX + Math.max(2, Math.min(this.barW - 2, filled));
@@ -127,12 +128,12 @@ final class SliderCard extends Card implements Ui.Draggable {
          float grab = Ui.hover(this, "grab", this.dragging || overBar);
          float held = Ui.hover(this, "held", this.dragging);
          if (held > 0.01F) {
-            PurpleCard.fillRounded(ctx, knobX - 5, barY - 4, knobX + 5, barY + 10, 5, 15, Ui.alpha(1358917319, held), Ui.alpha(1358917319, held));
+            PurpleCard.fillRounded(ctx, knobX - 5, barY - 4, knobX + 5, barY + 10, 5, 15, Ui.alpha(Pal.a(Pal.accent, 0x50), held), Ui.alpha(Pal.a(Pal.accent, 0x50), held));
          }
 
          int half = 2 + Math.round(grab);
          int tall = Math.round(grab);
-         PurpleCard.fillRounded(ctx, knobX - half, barY - 2 - tall, knobX + half, barY + 8 + tall, 2 + tall, 15, -726785, -726785);
+         PurpleCard.fillRounded(ctx, knobX - half, barY - 2 - tall, knobX + half, barY + 8 + tall, 2 + tall, 15, Pal.knob, Pal.knob);
       }
    }
 

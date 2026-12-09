@@ -2,7 +2,10 @@ package com.jfant.specter.gui;
 
 import com.jfant.specter.core.gui.renderer.GuiRenderer;
 import com.jfant.specter.core.utils.render.color.Color;
+import com.jfant.specter.gui.theme.Pal;
+import com.jfant.specter.gui.theme.Palette;
 
+/** Meteor-renderer glass for the Meteor screens Specter still uses. Colours follow the theme (see {@link #refresh}). */
 public final class Glass {
    public static final Color PANE_TOP = argb(-1438901396);
    public static final Color PANE_BOTTOM = argb(-1205399476);
@@ -11,6 +14,36 @@ public final class Glass {
    public static final Color PURPLE = new Color(127, 63, 178, 235);
    public static final Color PINK = new Color(255, 110, 199, 235);
    public static final Color HEADER_DARK = new Color(52, 22, 92, 235);
+   // module rows
+   public static final Color WASH = new Color(255, 110, 199, 70);
+   public static final Color WASH_END = new Color(255, 110, 199, 0);
+   public static final Color HOVER = new Color(200, 160, 245, 40);
+   public static final Color HOVER_END = new Color(200, 160, 245, 8);
+   public static final Color GLOW = new Color(255, 110, 199, 60);
+   public static final Color OFF_TEXT = new Color(214, 200, 236, 255);
+   public static final Color ON_TEXT = new Color(255, 255, 255, 255);
+
+   /** Re-reads the theme into the Meteor colours (theme listener; may lag a frame behind a cross-fade). */
+   public static void refresh() {
+      set(PANE_TOP, Pal.bgTop);
+      set(PANE_BOTTOM, Pal.bgBottom);
+      set(FRAME, Pal.border);
+      set(FRAME_INNER, Pal.borderInner);
+      set(PURPLE, Pal.a(Pal.border, 235));
+      set(PINK, Pal.a(Pal.accent, 235));
+      set(HEADER_DARK, Pal.a(Palette.mix(Pal.bgTop | 0xFF000000, 0xFF000000, 0.135F), 235));
+      set(WASH, Pal.a(Pal.accent, 70));
+      set(WASH_END, Pal.a(Pal.accent, 0));
+      set(HOVER, Pal.a(Pal.glint, 40));
+      set(HOVER_END, Pal.a(Pal.glint, 8));
+      set(GLOW, Pal.a(Pal.accent, 60));
+      set(OFF_TEXT, Pal.light ? Pal.text : Palette.mix(Pal.text, Pal.textStrong, 0.2F));
+      set(ON_TEXT, Pal.textStrong);
+   }
+
+   private static void set(Color c, int argb) {
+      c.set(argb >> 16 & 0xFF, argb >> 8 & 0xFF, argb & 0xFF, argb >>> 24);
+   }
    private static final Color glint = new Color();
    private static final Color spark = new Color();
    private static final Color headLeft = new Color();
@@ -45,7 +78,7 @@ public final class Glass {
       if (!(w < s * 16.0) && !(h < s * 10.0)) {
          double beat = System.currentTimeMillis() % 5200L / 5200.0;
          int a = (int)(153.0 * (0.55 + 0.45 * Math.sin(beat * 3.141592653589793 * 2.0)));
-         glint.set(201, 162, 247, Math.max(0, Math.min(255, a)));
+         glint.set(Pal.glint >> 16 & 0xFF, Pal.glint >> 8 & 0xFF, Pal.glint & 0xFF, Math.max(0, Math.min(255, a)));
 
          for (int i = 0; i < 3; i++) {
             r.quad(x + s * (3 + i), y + s * (5 - i), s, s, glint);
@@ -82,7 +115,7 @@ public final class Glass {
             double k = Math.sin(age * 3.141592653589793);
             double cx = x + s * 4.0 + Math.floor((bits >>> 4 & 0xFF) / 255.0 * Math.max(0.0, w / s - 8.0)) * s;
             double cy = y + s * 2.0 + Math.floor((bits >>> 20 & 15) / 15.0 * Math.max(0.0, h / s - 4.0)) * s;
-            spark.set(245, 230, 255, (int)(230.0 * k));
+            spark.set(Pal.sparkle >> 16 & 0xFF, Pal.sparkle >> 8 & 0xFF, Pal.sparkle & 0xFF, (int)(230.0 * k));
             r.quad(cx, cy, s, s, spark);
             double arm = Math.round(k * 2.0) * s;
             if (arm > 0.0) {

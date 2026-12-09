@@ -84,7 +84,13 @@ public class Utils {
     public static double frameTime;
     public static Screen screenToOpen;
 
-    private static final ProjectionMatrixBuffer matrixBuffer = new ProjectionMatrixBuffer("meteor-projection-matrix");
+    private static ProjectionMatrixBuffer matrixBuffer;
+
+    /** Created on first use, so a Module can be constructed without a GPU device (the settings counter test does that). */
+    private static ProjectionMatrixBuffer matrixBuffer() {
+        if (matrixBuffer == null) matrixBuffer = new ProjectionMatrixBuffer("meteor-projection-matrix");
+        return matrixBuffer;
+    }
 
     private Utils() {
     }
@@ -220,7 +226,7 @@ public class Utils {
         proj.setupOrtho(-10, 100, width, height, true);
         var matrix = proj.getMatrix(new Matrix4f());
 
-        RenderSystem.setProjectionMatrix(matrixBuffer.getBuffer(matrix), ProjectionType.ORTHOGRAPHIC);
+        RenderSystem.setProjectionMatrix(matrixBuffer().getBuffer(matrix), ProjectionType.ORTHOGRAPHIC);
         RenderUtils.projection.set(matrix);
 
         rendering3D = false;
@@ -234,7 +240,7 @@ public class Utils {
         proj.setupOrtho(-10, 100, width, height, true);
         var matrix = proj.getMatrix(new Matrix4f());
 
-        RenderSystem.setProjectionMatrix(matrixBuffer.getBuffer(matrix), ProjectionType.PERSPECTIVE);
+        RenderSystem.setProjectionMatrix(matrixBuffer().getBuffer(matrix), ProjectionType.PERSPECTIVE);
         RenderUtils.projection.set(matrix);
 
         rendering3D = true;

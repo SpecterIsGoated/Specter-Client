@@ -1,6 +1,7 @@
 package com.jfant.specter.pvp;
 
 import com.jfant.specter.core.SpecterCore;
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.render.CardSpot;
 import com.jfant.specter.render.CardText;
 import com.jfant.specter.render.PurpleCard;
@@ -11,13 +12,48 @@ import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix3x2fStack;
 
 public final class PvpCard {
-   public static final int GOOD = -9705867;
-   public static final int WARN = -22016;
-   public static final int ALARM = -43691;
-   public static final int ABSORPTION = -865972;
-   public static final int BADGE_TEXT = -15069440;
-   private static final int HEALTH_BAR = -2078648;
-   public static final int TRACK = -1945500652;
+   // every colour is read from the active theme when it is drawn, never stored
+   public static int good() {
+      return Pal.success;
+   }
+
+   public static int warn() {
+      return Pal.warn;
+   }
+
+   public static int alarm() {
+      return Pal.danger;
+   }
+
+   public static int absorption() {
+      return Pal.absorption;
+   }
+
+   public static int health() {
+      return Pal.health;
+   }
+
+   public static int track() {
+      return Pal.inset;
+   }
+
+   public static int text() {
+      return Pal.hudText;
+   }
+
+   public static int label() {
+      return Pal.hudLabel;
+   }
+
+   public static int dim() {
+      return Pal.hudDim;
+   }
+
+   /** Readable text on a coloured fill: dark on light fills, the theme text on dark ones. */
+   public static int ink(int fill) {
+      double l = 0.2126 * ((fill >> 16) & 255) + 0.7152 * ((fill >> 8) & 255) + 0.0722 * (fill & 255);
+      return l > 140.0 ? (Pal.bgBottom | 0xFF000000) : Pal.hudText;
+   }
    public static final int PAD = 5;
    public static final int LINE = 12;
    public static final int ICON = 8;
@@ -41,28 +77,48 @@ public final class PvpCard {
    }
 
    public static void begin(GuiGraphicsExtractor ctx, CardSpot spot, double scale, int width, int innerHeight) {
-      int height = innerHeight + 10;
-      float sc = (float)scale;
-      spot.place(width * sc, height * sc);
-      Matrix3x2fStack matrices = ctx.pose();
-      matrices.pushMatrix();
-      matrices.translate(Math.round(spot.x()), Math.round(spot.y()));
-      matrices.scale(sc, sc);
-      PurpleCard.card(ctx, 0, 0, width, height);
-      matrices.translate(5.0F, 5.0F);
+      // the background follows the card's HUD style (Themes > HUD style, or the card's own)
+      com.jfant.specter.render.HudCards.begin(ctx, spot, scale, width, innerHeight);
    }
 
    public static void end(GuiGraphicsExtractor ctx) {
       ctx.pose().popMatrix();
    }
 
+   private static final String[] HEALTH_TEXT = new String[1201];
+   private static final String[] ABSORPTION_TEXT = new String[101];
+
+   /** "12.5" without allocating a new string every frame. */
+   private static final String[] PERCENT_TEXT = new String[101];
+
+   public static String percent(int value) {
+      int i = Math.max(0, Math.min(100, value));
+      String text = PERCENT_TEXT[i];
+      if (text == null) text = PERCENT_TEXT[i] = i + "%";
+      return text;
+   }
+
+   public static String tenths(float value) {
+      int i = Math.max(0, Math.min(1200, Math.round(value * 10.0F)));
+      String text = HEALTH_TEXT[i];
+      if (text == null) text = HEALTH_TEXT[i] = (i / 10) + "." + (i % 10);
+      return text;
+   }
+
+   private static String plus(float value) {
+      int i = Math.max(0, Math.min(100, Math.round(value)));
+      String text = ABSORPTION_TEXT[i];
+      if (text == null) text = ABSORPTION_TEXT[i] = "+" + i;
+      return text;
+   }
+
    public static void healthText(GuiGraphicsExtractor ctx, LivingEntity entity, int right, int y) {
       float absorption = entity.getAbsorptionAmount();
-      String extra = absorption > 0.0F ? String.format("+%.0f", absorption) : "";
-      String health = String.format("%.1f", entity.getHealth());
+      String extra = absorption > 0.0F ? plus(absorption) : "";
+      String health = tenths(entity.getHealth());
       int x = right - CardText.width(extra);
       if (!extra.isEmpty()) {
-         CardText.draw(ctx, extra, (float)x, (float)y, -865972, true);
+         CardText.draw(ctx, extra, (float)x, (float)y, absorption(), true);
       }
 
       x -= CardText.width(health) + (extra.isEmpty() ? 0 : 3);
@@ -79,13 +135,13 @@ public final class PvpCard {
       float max = Math.max(1.0F, entity.getMaxHealth());
       int red = Math.round(width * Math.min(1.0F, entity.getHealth() / max));
       int gold = Math.min(width - red, Math.round(width * entity.getAbsorptionAmount() / max));
-      PurpleCard.fillRounded(ctx, x, y, x + width, y + 5, 2, 15, -1945500652, -1945500652);
+      PurpleCard.fillRounded(ctx, x, y, x + width, y + 5, 2, 15, track(), track());
       if (red > 0) {
-         ctx.fill(x, y, x + red, y + 5, -2078648);
+         ctx.fill(x, y, x + red, y + 5, health());
       }
 
       if (gold > 0) {
-         ctx.fill(x + red, y, x + red + gold, y + 5, -865972);
+         ctx.fill(x + red, y, x + red + gold, y + 5, absorption());
       }
    }
 
@@ -118,14 +174,14 @@ public final class PvpCard {
    }
 
    public static int durabilityBar(int percent) {
-      return percent > 50 ? -9705867 : (percent > 20 ? -865972 : -43691);
+      return percent > 50 ? good() : (percent > 20 ? warn() : alarm());
    }
 
    public static int durabilityText(int percent) {
-      return percent > 50 ? -1 : (percent > 20 ? -22016 : -43691);
+      return percent > 50 ? text() : (percent > 20 ? warn() : alarm());
    }
 
    public static int healthColor(float health) {
-      return health > 14.0F ? -9705867 : (health > 7.0F ? -22016 : -43691);
+      return health > 14.0F ? good() : (health > 7.0F ? warn() : alarm());
    }
 }

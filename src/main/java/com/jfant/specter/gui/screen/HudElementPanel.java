@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.jfant.specter.core.utils.misc.input.Input;
 import com.jfant.specter.core.SpecterCore;
@@ -42,6 +43,8 @@ public final class HudElementPanel extends Screen {
       super(Component.literal(page.title));
       this.parent = parent;
       this.right = right;
+      this.panel.titled = true;
+      this.panel.described = true;
       this.panel.setPage(page);
    }
 
@@ -67,9 +70,13 @@ public final class HudElementPanel extends Screen {
 
          SpecterCore.mc.gui.setScreen(parent);
       });
-      List<Card> extras = new ArrayList<>(base.extras);
+      List<Card> extras = new ArrayList<>();
+      extras.add(new StyleChipsCard(card));
+      extras.addAll(base.extras);
+      extras.add(Page.bindCard(module));
       extras.add(remove);
       Page page = new Page(module, base.title, base.description, base.settings, base.on, base.toggle, extras);
+      page.extrasFirst = true;
       float[] rect = CardLayout.liveRect(card);
       boolean right = rect == null || rect[0] + rect[2] / 2.0F < SpecterCore.mc.getWindow().getGuiScaledWidth() / 2.0F;
       return new HudElementPanel(parent, right, page);
@@ -131,6 +138,7 @@ public final class HudElementPanel extends Screen {
 
    @Override
    public void removed() {
+      Popup.clearNow();
       Focus.clear();
       Ui.dragging = null;
       GuiKeyEvents.canUseKeys = true;
@@ -174,12 +182,14 @@ public final class HudElementPanel extends Screen {
 
       PurpleCard.card(ctx, this.wx, this.wy, this.wx + this.ww, this.wy + this.wh);
       int panelHeight = this.wh - 8 - 12 - 2;
-      PurpleCard.fillRounded(ctx, this.wx + 4, this.wy + 4, this.wx + this.ww - 4, this.wy + 4 + panelHeight, 3, 15, 1343358752, 1343358752);
-      PurpleCard.strokeRounded(ctx, this.wx + 4, this.wy + 4, this.wx + this.ww - 4, this.wy + 4 + panelHeight, 3, 1886408608, 1886408608);
+      PurpleCard.fillRounded(ctx, this.wx + 4, this.wy + 4, this.wx + this.ww - 4, this.wy + 4 + panelHeight, 3, 15, Pal.a(Pal.mix(Pal.field, Pal.inset, 0.5F), 0x50), Pal.a(Pal.mix(Pal.field, Pal.inset, 0.5F), 0x50));
+      PurpleCard.strokeRounded(ctx, this.wx + 4, this.wy + 4, this.wx + this.ww - 4, this.wy + 4 + panelHeight, 3, Pal.a(Pal.mix(Pal.border, Pal.buttonTop, 0.5F), 0x70), Pal.a(Pal.mix(Pal.border, Pal.buttonTop, 0.5F), 0x70));
       this.panel.render(ctx, this.wx + 6, this.wy + 6, this.ww - 12, panelHeight - 4, mouseX, mouseY);
       if (!Ui.hint.isEmpty()) {
-         Ui.text(ctx, Ui.fit(Ui.hint, this.ww - 20), this.wx + 10, Ui.textY(this.wy + this.wh - 4 - 12, 12), -4149795);
+         Ui.text(ctx, Ui.fit(Ui.hint, this.ww - 20), this.wx + 10, Ui.textY(this.wy + this.wh - 4 - 12, 12), Pal.textDim);
       }
+
+      Popup.renderLayer(ctx, this.width, this.height, mouseX, mouseY);
    }
 
    @Override
@@ -190,6 +200,8 @@ public final class HudElementPanel extends Screen {
       int button = click.button();
       Focus.touched = false;
       if (Focus.get() instanceof KeyCard keyCard && keyCard.mouse(button)) {
+         return true;
+      } else if (Popup.mouse(mx, my, button)) {
          return true;
       } else if (!Ui.in(mx, my, this.wx, this.wy, this.ww, this.wh)) {
          SpecterCore.mc.gui.setScreen(this.parent);
@@ -216,7 +228,10 @@ public final class HudElementPanel extends Screen {
 
    @Override
    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-      this.panel.scrolled(verticalAmount);
+      if (!Popup.scroll((int)mouseX, (int)mouseY, verticalAmount)) {
+         this.panel.scrolled(verticalAmount);
+      }
+
       return true;
    }
 
@@ -225,6 +240,8 @@ public final class HudElementPanel extends Screen {
       Focusable focused = Focus.get();
       if (focused != null) {
          focused.key(input.key(), input.modifiers());
+         return true;
+      } else if (Popup.keyPressed(input.key())) {
          return true;
       } else if (input.key() == InputConstants.KEY_ESCAPE) {
          if (this.panel.editing()) {

@@ -44,9 +44,28 @@ public class TimeSet extends Module {
    private static volatile boolean controlling;
    private static volatile boolean transitioning;
    private static volatile long shownTod;
-   private final SettingGroup sgTime = this.settings.getDefaultGroup();
+   private final SettingGroup sgTime = this.settings.createGroup("Time");
    private final SettingGroup sgCycle = this.settings.createGroup("Cycle");
    private final SettingGroup sgSmooth = this.settings.createGroup("Transitions");
+   private final SettingGroup sgWeather = this.settings.createGroup("Weather");
+   private final Setting<TimeSet.WeatherMode> weather = this.sgWeather
+      .add(
+         new EnumSetting.Builder<TimeSet.WeatherMode>()
+            .name("weather")
+            .description("The weather you see. Server follows the real weather; the others hold it fixed on your screen only (the server's weather is untouched).")
+            .defaultValue(TimeSet.WeatherMode.Server)
+            .build()
+      );
+   private final Setting<Double> fogDistance = this.sgWeather
+      .add(
+         new DoubleSetting.Builder()
+            .name("fog-distance")
+            .description("Scales how far you see before the fog starts: 1 is normal, below 1 closer fog, above 1 clearer air.")
+            .defaultValue(1.0)
+            .range(0.25, 4.0)
+            .sliderRange(0.25, 3.0)
+            .build()
+      );
    private final Setting<TimeSet.Time> time = this.sgTime
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("time"))
@@ -116,16 +135,8 @@ public class TimeSet extends Module {
    private final Setting<Boolean> override = this.sgTime
       .add(
          new BoolSetting.Builder()
-            .name("override")
+            .name("use-custom-time")
             .description("Enable or disable the time override. Off shows the server's time (smoothly) without turning the module off.")
-            .defaultValue(true)
-            .build()
-      );
-   private final Setting<Boolean> freeze = this.sgCycle
-      .add(
-         new BoolSetting.Builder()
-            .name("freeze")
-            .description("The time you see stands still. Off lets it run forward from the chosen time.")
             .defaultValue(true)
             .build()
       );
@@ -133,11 +144,10 @@ public class TimeSet extends Module {
       .add(
          new DoubleSetting.Builder()
             .name("cycle-speed")
-            .description("How fast your day and night run. 1 is vanilla speed (20 minutes a day).")
-            .defaultValue(1.0)
-            .range(0.1, 50.0)
-            .sliderRange(0.1, 20.0)
-            .visible(() -> !this.freeze.get())
+            .description("How fast your day and night run. 0 freezes the time you see, 1 is vanilla speed (20 minutes a day).")
+            .defaultValue(0.0)
+            .range(0.0, 50.0)
+            .sliderRange(0.0, 20.0)
             .build()
       );
    private final Setting<Boolean> autoCycle = this.sgCycle
@@ -195,6 +205,15 @@ public class TimeSet extends Module {
    private boolean releasing;
    private final TimeSet.Releaser releaser = new TimeSet.Releaser();
 
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("override", "use-custom-time");
+      // the old "freeze" switch is cycle-speed 0 now: an unfrozen clock with no speed saved used to run at 1x
+      this.settings.legacy("freeze", tag -> {
+         if (!tag.getBooleanOr("value", true) && this.cycleSpeed.get() <= 0.0) this.cycleSpeed.set(1.0);
+      });
+   }
+
    public TimeSet() {
       super(
          SpecterClientAddon.VISUALS,
@@ -202,6 +221,19 @@ public class TimeSet extends Module {
          "Pick the time of day you see: presets, a slider, smooth transitions, your own cycle speed. Only you see it; the server's time is untouched."
       );
       instance = this;
+   }
+
+   public enum WeatherMode {
+      Server,
+      Clear,
+      Rain,
+      Thunder
+   }
+
+   /** Fog distance multiplier for the environment attributes, 1 when this module is off or leaves fog alone. */
+   public static float fogScale() {
+      TimeSet t = instance;
+      return t != null && t.isActive() ? t.fogDistance.get().floatValue() : 1.0F;
    }
 
    public static boolean overriding() {
@@ -287,6 +319,18 @@ public class TimeSet extends Module {
    @EventHandler
    private void onTick(TickEvent.Post event) {
       this.handleTick();
+      this.holdWeather();
+   }
+
+   /** Pins the client's rain and thunder levels each tick, so the server's weather changes never reach the screen. */
+   private void holdWeather() {
+      TimeSet.WeatherMode mode = this.weather.get();
+      ClientLevel level = this.mc.level;
+      if (mode == TimeSet.WeatherMode.Server || level == null) return;
+      float rain = mode == TimeSet.WeatherMode.Clear ? 0.0F : 1.0F;
+      float thunder = mode == TimeSet.WeatherMode.Thunder ? 1.0F : 0.0F;
+      if (level.getRainLevel(1.0F) != rain) level.setRainLevel(rain);
+      if (level.getThunderLevel(1.0F) != thunder) level.setThunderLevel(thunder);
    }
 
    private void handlePacket(PacketEvent.Receive event) {
@@ -362,7 +406,7 @@ public class TimeSet extends Module {
          int chosen = server ? 0 : (auto ? CYCLE[this.cycleIndex].ticks : this.chosenTicks());
          // Real life follows the wall clock itself, so it never "runs" on its own speed.
          boolean realLife = !server && !auto && this.time.get() == TimeSet.Time.RealLife;
-         boolean running = !server && !realLife && !this.freeze.get();
+         boolean running = !server && !realLife && this.cycleSpeed.get() > 0.0;
          long key = server ? -1L : chosen * 2L + (running ? 1 : 0);
          if (key != this.lastKey) {
             this.lastKey = key;

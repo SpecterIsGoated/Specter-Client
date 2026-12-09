@@ -23,6 +23,13 @@ final class Cards {
    }
 
    static Card create(Setting<?> setting, SettingsPanel panel) {
+      Card card = make(setting, panel);
+      card.setting = setting;
+      card.modified = setting::wasChanged;
+      return card;
+   }
+
+   private static Card make(Setting<?> setting, SettingsPanel panel) {
       if (setting instanceof BoolSetting s) {
          return new ToggleCard(s.title, s.description, () -> s.get(), value -> s.set(value), s::reset);
       } else if (setting instanceof IntSetting s) {
@@ -57,6 +64,8 @@ final class Cards {
          );
       } else if (setting instanceof EnumSetting<?> s) {
          return new EnumCard(s);
+      } else if (setting instanceof StringSetting s && s.choices != null && s.choices.length > 0) {
+         return new MultiSelectCard(s);
       } else if (setting instanceof StringSetting s) {
          return new TextCard(s);
       } else if (setting instanceof KeybindSetting s) {
@@ -64,16 +73,21 @@ final class Cards {
       } else if (setting instanceof BlockPosSetting s) {
          return new PosCard(s);
       } else if (setting instanceof ColorSetting s) {
-         return new OpenCard(
-            s.title, s.description, () -> hex(s.get()), () -> Ui.argb(s.get()), null, () -> panel.open(new ColorEditor(s, panel::closeEditor)), s::reset
-         );
+         Card[] self = new Card[1];
+         Card card = new OpenCard(s.title, s.description, () -> hex(s.get()), () -> Ui.argb(s.get()), null, () -> {
+            // colour popover anchored to the card
+            Card c = self[0];
+            new Popup.Pop(c, new ColorEditor(s, Popup::close)).show(c.x, c.y, c.w, c.h, Math.max(190, Math.min(240, c.w)), 186);
+         }, s::reset);
+         self[0] = card;
+         return card;
       } else if (setting instanceof ItemSetting s) {
          return new OpenCard(
             s.title,
             s.description,
             () -> Names.get(s.get()),
             null,
-            () -> s.get().getDefaultInstance(),
+            () -> Ui.stack(s.get()),
             () -> panel.open(PickerEditor.forItem(s, panel::closeEditor)),
             s::reset
          );

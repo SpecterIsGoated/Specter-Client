@@ -2,6 +2,7 @@ package com.jfant.specter.modules;
 
 import com.jfant.specter.Scope;
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.packets.PacketEvent;
 import com.jfant.specter.core.events.render.Render2DEvent;
@@ -15,6 +16,9 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.notify.Alerts;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.core.utils.render.RenderUtils;
 import com.jfant.specter.core.utils.render.color.Color;
@@ -57,9 +61,10 @@ public class SoundDetector extends Module {
    private static final long ALERT_GAP_MS = 3000L;
    private static final double YOUR_BLOCK_REACH = 2.0;
    private static final double YOUR_CONTAINER_REACH = 6.0;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Sources");
    private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> containers = this.sgGeneral
       .add(
          new BoolSetting.Builder()
@@ -94,18 +99,10 @@ public class SoundDetector extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> skipOwn = this.sgGeneral
-      .add(new BoolSetting.Builder().name("skip-own").description("Leave out what you use yourself.").defaultValue(true).build());
-   private final Setting<Boolean> chat = this.sgAlerts
-      .add(new BoolSetting.Builder().name("chat").description("Say in chat when something is heard at a new spot. Only you see it.").defaultValue(true).build());
-   private final Setting<Boolean> ping = this.sgAlerts
-      .add(
-         new BoolSetting.Builder()
-            .name("ping")
-            .description("Play a pling when something is heard at a new spot. Only you hear it.")
-            .defaultValue(false)
-            .build()
-      );
+   private final Setting<Boolean> skipOwn = this.sgAdvanced
+      .add(new BoolSetting.Builder().name("ignore-my-actions").description("Leave out what you use yourself.").defaultValue(true).build());
+   // Noisy by nature: chat only and silent unless asked
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Sound Detector", false, Alerts.Mode.Chat, false);
    private final Setting<Integer> range = this.sgRender
       .add(
          new IntSetting.Builder()
@@ -116,7 +113,7 @@ public class SoundDetector extends Module {
             .sliderRange(16, 512)
             .build()
       );
-   private final Setting<Integer> maxShown = this.sgRender
+   private final Setting<Integer> maxShown = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-shown")
@@ -128,7 +125,7 @@ public class SoundDetector extends Module {
       );
    private final Setting<SettingColor> color = this.sgRender
       .add(new ColorSetting.Builder().name("color").description("The colour of the boxes and labels.").defaultValue(new SettingColor(60, 200, 255, 60)).build());
-   private final Setting<Boolean> labels = this.sgRender
+   private final Setting<Boolean> labels = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("labels")
@@ -136,9 +133,9 @@ public class SoundDetector extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> beams = this.sgRender
+   private final Setting<Boolean> beams = this.sgAdvanced
       .add(new BoolSetting.Builder().name("beams").description("Draw a beam up from each spot.").defaultValue(false).build());
-   private final Setting<Boolean> tracers = this.sgRender
+   private final Setting<Boolean> tracers = this.sgAdvanced
       .add(new BoolSetting.Builder().name("tracers").description("Draw a line from you to each spot.").defaultValue(false).build());
    private final SoundSpots spots = new SoundSpots();
    private final ConcurrentLinkedQueue<SoundDetector.Heard> inbox = new ConcurrentLinkedQueue<>();
@@ -152,12 +149,17 @@ public class SoundDetector extends Module {
    private final Color line = new Color();
    private static final Color LABEL_TEXT = new Color(235, 235, 235);
 
+   private final EspStyle espStyle = new EspStyle(this.sgAdvanced);
+
    public SoundDetector() {
       super(
          SpecterClientAddon.BASES,
          "sound-detector",
          "Marks where containers, work blocks, redstone, music and explosions were heard, and remembers those spots across joins. Sends nothing."
       );
+      this.settings.alias("skip-own", "ignore-my-actions");
+      this.alerts.migrate("chat", null);
+      this.alerts.migrateSound("ping");
    }
 
    @Override
@@ -409,13 +411,7 @@ public class SoundDetector extends Module {
    private void alert(String text, long now) {
       if (now - this.lastAlert >= 3000L) {
          this.lastAlert = now;
-         if (this.chat.get()) {
-            this.info("%s", new Object[]{text});
-         }
-
-         if (this.ping.get()) {
-            this.mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.6F, 1.0F));
-         }
+         this.alerts.send(new ItemStack(Items.NOTE_BLOCK), "Sound heard", text);
       }
    }
 
@@ -452,7 +448,8 @@ public class SoundDetector extends Module {
             double x = spot.x + 0.5;
             double y = spot.y;
             double z = spot.z + 0.5;
-            event.renderer.box(spot.x, spot.y, spot.z, spot.x + 1, spot.y + 1, spot.z + 1, c, this.line, ShapeMode.Both, 0);
+            this.espStyle.colours(c, this.line, this.mc.player.distanceToSqr(x, y, z));
+            event.renderer.box(spot.x, spot.y, spot.z, spot.x + 1, spot.y + 1, spot.z + 1, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
             if (this.beams.get()) {
                event.renderer.line(x, y + 1.0, z, x, y + 48.0, z, this.line);
             }

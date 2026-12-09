@@ -23,6 +23,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 public class InventoryCounter extends Module {
+   private static ItemStack crystalStack;
+   private static ItemStack anchorStack;
    private static final double TARGET_RANGE = 24.0;
    private static final int WIDTH = 124;
    private static final int ROW = 11;
@@ -83,15 +85,19 @@ public class InventoryCounter extends Module {
          int rows = (counted.size() + 3 - 1) / 3;
          PvpCard.begin(ctx, this.spot, this.scale.get(), 124, rows == 0 ? 9 : top + rows * 11 - 2);
          if (preview != null) {
-            PvpCard.item(ctx, new ItemStack(crystal != null ? Items.END_CRYSTAL : Items.RESPAWN_ANCHOR), 0, 0);
+            if (crystalStack == null) {
+               crystalStack = new ItemStack(Items.END_CRYSTAL);
+               anchorStack = new ItemStack(Items.RESPAWN_ANCHOR);
+            }
+            PvpCard.item(ctx, crystal != null ? crystalStack : anchorStack, 0, 0);
             int x = 11;
-            x = PvpCard.word(ctx, String.format("%.1f", preview.target()), x, preview.target() > 0.0F ? -9705867 : -4149795);
-            x = PvpCard.word(ctx, "them", x, -4149795);
-            x = PvpCard.word(ctx, String.format("%.1f", preview.self()), x, preview.safe() ? -1911561 : -43691);
-            PvpCard.word(ctx, "you", x, -4149795);
+            x = PvpCard.word(ctx, PvpCard.tenths(preview.target()), x, preview.target() > 0.0F ? PvpCard.good() : PvpCard.dim());
+            x = PvpCard.word(ctx, "them", x, PvpCard.dim());
+            x = PvpCard.word(ctx, PvpCard.tenths(preview.self()), x, preview.safe() ? PvpCard.text() : PvpCard.alarm());
+            PvpCard.word(ctx, "you", x, PvpCard.dim());
             Player target = Targets.current(this.mc.player.position(), 24.0);
             if (target != null && preview.target() >= Targets.health(target)) {
-               PvpCard.badge(ctx, "POP", inner, 0, -43691, -1);
+               PvpCard.badge(ctx, "POP", inner, 0, PvpCard.alarm(), PvpCard.ink(PvpCard.alarm()));
             }
          }
 
@@ -103,7 +109,7 @@ public class InventoryCounter extends Module {
             Item item = counted.get(i);
             int count = Hands.count(item);
             PvpCard.item(ctx, new ItemStack(item), x, y);
-            CardText.draw(ctx, String.valueOf(count), (float)(x + 8 + 3), (float)y, count == 0 ? -4149795 : -1, true);
+            CardText.draw(ctx, String.valueOf(count), (float)(x + 8 + 3), (float)y, count == 0 ? PvpCard.dim() : PvpCard.text(), true);
          }
 
          PvpCard.end(ctx);

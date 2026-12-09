@@ -37,7 +37,7 @@ public class LightDebug extends Module {
    private static final long TICK_BUDGET_NANOS = 1500000L;
    private static final int REST_TICKS = 20;
    private static final int MAX_LIT_CELLS = 250000;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
    private final Setting<Integer> scanRadius = this.sgGeneral
       .add(

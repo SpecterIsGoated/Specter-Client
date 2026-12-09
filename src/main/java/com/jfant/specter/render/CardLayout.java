@@ -83,6 +83,17 @@ public final class CardLayout {
       return e != null && e.drawn >= frame - 1L ? new float[]{e.x, e.y, e.width, e.height} : null;
    }
 
+   /** Like {@link #liveRect(CardSpot)} into a caller's array (no allocation). False when the card is not live. */
+   public static boolean liveRect(CardSpot spot, float[] out) {
+      CardLayout.Entry e = entries.get(spot);
+      if (e == null || e.drawn < frame - 1L) return false;
+      out[0] = e.x;
+      out[1] = e.y;
+      out[2] = e.width;
+      out[3] = e.height;
+      return true;
+   }
+
    public static CardSpot at(double x, double y) {
       CardSpot top = null;
 

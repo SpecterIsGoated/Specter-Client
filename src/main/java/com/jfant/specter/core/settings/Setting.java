@@ -6,7 +6,7 @@
 package com.jfant.specter.core.settings;
 
 import com.jfant.specter.core.systems.modules.Module;
-import com.jfant.specter.core.utils.Utils;
+import org.apache.commons.lang3.StringUtils;
 import com.jfant.specter.core.utils.misc.IGetter;
 import com.jfant.specter.core.utils.misc.ISerializable;
 import net.minecraft.core.Registry;
@@ -35,7 +35,7 @@ public abstract class Setting<T> implements IGetter<T>, ISerializable<T> {
 
     public Setting(String name, String description, T defaultValue, Consumer<T> onChanged, Consumer<Setting<T>> onModuleActivated, IVisible visible) {
         this.name = name;
-        this.title = Utils.nameToTitle(name);
+        this.title = nameToTitle(name); // not Utils: its static init needs a live render device (unit tests)
         this.description = description;
         this.defaultValue = defaultValue;
         this.onChanged = onChanged;
@@ -43,6 +43,10 @@ public abstract class Setting<T> implements IGetter<T>, ISerializable<T> {
         this.visible = visible;
 
         resetImpl();
+    }
+
+    private static String nameToTitle(String name) {
+        return java.util.Arrays.stream(name.split("-")).map(StringUtils::capitalize).collect(java.util.stream.Collectors.joining(" "));
     }
 
     @Override

@@ -7,7 +7,7 @@ import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.events.world.TickEvent;
 import com.jfant.specter.core.renderer.ShapeMode;
 import com.jfant.specter.core.settings.BoolSetting;
-import com.jfant.specter.core.settings.ColorSetting;
+import com.jfant.specter.core.settings.EnumSetting;
 import com.jfant.specter.core.settings.DoubleSetting;
 import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
@@ -15,13 +15,14 @@ import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.systems.modules.Modules;
 import com.jfant.specter.core.utils.render.color.SettingColor;
+import com.jfant.specter.pvp.AimArbiter;
 import com.jfant.specter.pvp.Blast;
-import com.jfant.specter.pvp.BlastMath;
+import com.jfant.specter.pvp.Safety;
 import com.jfant.specter.pvp.Hands;
 import com.jfant.specter.pvp.HoldKey;
 import com.jfant.specter.pvp.Pace;
 import com.jfant.specter.pvp.Placing;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import com.jfant.specter.pvp.SlotReturn;
 import com.jfant.specter.pvp.Targets;
 import meteordevelopment.orbit.EventHandler;
@@ -45,11 +46,9 @@ import org.jetbrains.annotations.Nullable;
 
 public class CrystalPvp extends Module {
    private static final double TARGET_RANGE = 12.0;
-   private static final int COUNTER_CAP = 1000;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgSafety = this.settings.createGroup("Safety");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
    private final HoldKey hold = new HoldKey(this.sgGeneral, "it breaks and places crystals");
    private final Setting<Integer> breakDelay = this.sgGeneral
       .add(
@@ -89,25 +88,6 @@ public class CrystalPvp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> obsidianDelay = this.sgGeneral
-      .add(
-         new IntSetting.Builder()
-            .name("obsidian-delay")
-            .description("Ticks to wait after the last click before placing obsidian.")
-            .defaultValue(2)
-            .range(0, 10)
-            .sliderRange(0, 10)
-            .visible(this.autoObsidian::get)
-            .build()
-      );
-   private final Setting<Boolean> switchBack = this.sgGeneral
-      .add(
-         new BoolSetting.Builder()
-            .name("switch-back")
-            .description("When you let go, go back to the hotbar slot you were on - unless you scrolled away yourself.")
-            .defaultValue(true)
-            .build()
-      );
    private final Setting<Double> maxSelfDamage = this.sgSafety
       .add(
          new DoubleSetting.Builder()
@@ -118,12 +98,12 @@ public class CrystalPvp extends Module {
             .sliderRange(0.0, 20.0)
             .build()
       );
-   private final Setting<Boolean> antiSuicide = this.sgSafety
+   private final Setting<Safety> safety = this.sgSafety
       .add(
-         new BoolSetting.Builder()
-            .name("anti-suicide")
-            .description("Never set off a crystal whose blast, with a margin for error, would leave you dead or popping a totem.")
-            .defaultValue(true)
+         new EnumSetting.Builder<Safety>()
+            .name("self-damage-safety")
+            .description("Off: only the cap above. Anti-suicide: also never set off a blast that, with a margin, would kill you or pop a totem. Strict: a bigger margin.")
+            .defaultValue(Safety.AntiSuicide)
             .build()
       );
    private final Setting<Boolean> render = this.sgRender
@@ -134,36 +114,13 @@ public class CrystalPvp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<SettingColor> safeColor = this.sgRender
-      .add(
-         new ColorSetting.Builder()
-            .name("safe-color")
-            .description("Spot colour when the blast is safe for you.")
-            .defaultValue(new SettingColor(180, 90, 255, 45))
-            .visible(this.render::get)
-            .build()
-      );
-   private final Setting<SettingColor> unsafeColor = this.sgRender
-      .add(
-         new ColorSetting.Builder()
-            .name("unsafe-color")
-            .description("Spot colour when the blast would hurt you too much - it will not be set off.")
-            .defaultValue(new SettingColor(255, 60, 60, 45))
-            .visible(this.render::get)
-            .build()
-      );
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(
-         new BoolSetting.Builder()
-            .name("debug")
-            .description("Say in chat (only you see it) each click it makes and why it holds back.")
-            .defaultValue(false)
-            .build()
-      );
+   private static final SettingColor SAFE = new SettingColor(110, 220, 140, 45);
+   private static final SettingColor UNSAFE = new SettingColor(255, 80, 80, 45);
    private static CrystalPvp.Preview preview;
    private final SlotReturn slots = new SlotReturn();
    private boolean engaged;
    private int sinceAction = 1000;
+   private int idleTicks;
    private int extra;
    private int mainAge = 1000;
    private int lastSelected = -1;
@@ -177,6 +134,11 @@ public class CrystalPvp extends Module {
    @Nullable
    private AABB spot;
    private boolean spotSafe;
+
+   {
+      this.settings.removed("obsidian-delay", "switch-back", "debug", "safe-color", "unsafe-color");
+      this.settings.legacy("anti-suicide", tag -> this.safety.set(tag.getBooleanOr("value", true) ? Safety.AntiSuicide : Safety.Off));
+   }
 
    public CrystalPvp() {
       super(
@@ -195,7 +157,7 @@ public class CrystalPvp extends Module {
    public void onDeactivate() {
       this.endHold();
       if (this.mc.player != null) {
-         this.slots.restore(this.switchBack.get());
+         this.slots.restore(CombatSettings.switchBack());
       }
 
       this.resetState();
@@ -210,7 +172,7 @@ public class CrystalPvp extends Module {
    @EventHandler
    private void onGameLeft(GameLeftEvent event) {
       this.resetState();
-      PvpLock.reset();
+      ActionClaim.reset();
       Targets.reset();
    }
 
@@ -233,13 +195,16 @@ public class CrystalPvp extends Module {
             this.mainAge = 0;
          }
 
-         CrystalPvp.Plan plan = this.plan(player);
+         // the blast preview is only needed while the button is held, or now and then for the Inventory Counter card
+         boolean wantPlan = this.hold.held() || (Modules.get().isActive(InventoryCounter.class) && ++this.idleTicks >= 8);
+         if (wantPlan) this.idleTicks = 0;
+         CrystalPvp.Plan plan = wantPlan ? this.plan(player) : null;
          if (!this.hold.held() || !Hands.canAct()) {
             this.endHold();
-            if (this.mc.gui.screen() == null && !PvpLock.actedThisTick() && this.slots.active()) {
-               this.slots.restore(this.switchBack.get());
+            if (this.mc.gui.screen() == null && !ActionClaim.actedThisTick() && !ActionClaim.heldByOther(this) && this.slots.active()) {
+               this.slots.restore(CombatSettings.switchBack());
             }
-         } else if (PvpLock.heldByOther(this)) {
+         } else if (ActionClaim.heldByOther(this)) {
             if (this.engaged) {
                this.hold.suppress();
             }
@@ -247,9 +212,10 @@ public class CrystalPvp extends Module {
             || this.slots.holding()
             || plan != null && (!this.hold.onUseButton() || Hands.startsFrom(player.getMainHandItem(), Items.END_CRYSTAL, Items.OBSIDIAN))) {
             this.engaged = true;
-            PvpLock.acquire(this);
+            AimArbiter.engage(AimArbiter.Priority.HOLD);
+            ActionClaim.acquire(this, ActionClaim.Priority.MACRO);
             this.hold.suppress();
-            if (plan != null && !PvpLock.actedThisTick()) {
+            if (plan != null && !ActionClaim.actedThisTick()) {
                switch (plan.step()) {
                   case BREAK:
                      this.breakCrystal(plan);
@@ -261,7 +227,7 @@ public class CrystalPvp extends Module {
                      }
                      break;
                   case OBSIDIAN:
-                     if (this.use(plan, this.obsidianDelay.get())) {
+                     if (this.use(plan, this.placeDelay.get() + 2)) {
                         this.pendingObsidian = plan.target();
                         this.pendingObsidianAge = 0;
                      }
@@ -279,7 +245,7 @@ public class CrystalPvp extends Module {
    @EventHandler
    private void onRender3D(Render3DEvent event) {
       if (this.render.get() && this.spot != null) {
-         SettingColor color = this.spotSafe ? this.safeColor.get() : this.unsafeColor.get();
+         SettingColor color = this.spotSafe ? SAFE : UNSAFE;
          event.renderer.box(this.spot, color, color, ShapeMode.Both, 0);
       }
    }
@@ -291,6 +257,19 @@ public class CrystalPvp extends Module {
       HitResult hit = Hands.crosshair();
       int window = Hands.confirmTicks();
       Level world = this.mc.level;
+      // The crystal we have just hit is as good as gone: look past it to the block under it and put the next one there
+      // now, instead of idling until the server confirms the break. Nothing is removed on our side; if the break did
+      // not land, the crystal is still there after the wait and gets hit again.
+      if (hit instanceof EntityHitResult ghost
+         && ghost.getEntity() instanceof EndCrystal broken
+         && broken.getId() == this.pendingBreakId
+         && this.pendingBreakAge < window
+         && player.pick(player.blockInteractionRange(), 1.0F, false) instanceof BlockHitResult through
+         && through.getType() == Type.BLOCK
+         && isBase(world.getBlockState(through.getBlockPos()))) {
+         hit = through;
+      }
+
       if (this.pendingCrystal != null && this.hasCrystal(this.pendingCrystal)) {
          this.pendingCrystal = null;
       }
@@ -369,16 +348,16 @@ public class CrystalPvp extends Module {
 
    private boolean previewAt(LocalPlayer player, Vec3 at, @Nullable BlockPos obsidian) {
       float self = Blast.crystal(player, at, obsidian);
-      Player target = Targets.current(at, 12.0);
+      Player target = Targets.current(at, TARGET_RANGE);
       float toTarget = target == null ? 0.0F : Blast.crystal(target, at, obsidian);
-      boolean safe = BlastMath.safe(self, this.maxSelfDamage.get().floatValue(), this.antiSuicide.get(), Targets.health(player));
+      boolean safe = this.safety.get().safe(self, this.maxSelfDamage.get().floatValue(), Targets.health(player));
       preview = new CrystalPvp.Preview(toTarget, self, safe, target == null ? null : target.getName().getString());
       return safe;
    }
 
    @Nullable
    private CrystalPvp.Plan skip(String reason) {
-      if (this.debug.get() && !reason.equals(this.lastReason)) {
+      if (CombatSettings.debug() && !reason.equals(this.lastReason)) {
          this.info("Holding back: %s.", new Object[]{reason});
       }
 
@@ -420,7 +399,7 @@ public class CrystalPvp extends Module {
       this.sinceAction = 0;
       this.extra = Pace.ticks(0, this.spread.get());
       this.lastReason = null;
-      if (this.debug.get()) {
+      if (CombatSettings.debug()) {
          this.info("%s (+%d random ticks before the next).", new Object[]{what, this.extra});
       }
    }
@@ -431,7 +410,8 @@ public class CrystalPvp extends Module {
    }
 
    private void endHold() {
-      PvpLock.release(this);
+      AimArbiter.disengage(AimArbiter.Priority.HOLD);
+      ActionClaim.release(this);
       if (this.engaged) {
          this.engaged = false;
          this.hold.release();
@@ -454,7 +434,7 @@ public class CrystalPvp extends Module {
       this.lastReason = null;
       preview = null;
       this.spot = null;
-      PvpLock.release(this);
+      ActionClaim.release(this);
    }
 
    private void age() {

@@ -44,21 +44,21 @@ public class ArmorHud extends Module {
    private void draw(GuiGraphicsExtractor ctx) {
       int inner = 64;
       PvpCard.begin(ctx, this.spot, this.scale.get(), 74, 12 + PvpCard.ARMOUR.length * 10 - 2);
-      CardText.draw(ctx, "Armour", 0.0F, 0.0F, -1065473, true);
+      CardText.draw(ctx, "Armour", 0.0F, 0.0F, PvpCard.label(), true);
       int numberWidth = CardText.width("100");
 
       for (int i = 0; i < PvpCard.ARMOUR.length; i++) {
          ItemStack stack = this.mc.player.getItemBySlot(PvpCard.ARMOUR[i]);
          int y = 12 + i * 10;
          if (stack.isEmpty()) {
-            CardText.draw(ctx, "-", 2.0F, (float)y, -4149795, true);
+            CardText.draw(ctx, "-", 2.0F, (float)y, PvpCard.dim(), true);
          } else {
             PvpCard.item(ctx, stack, 0, y);
             int left = PvpCard.durability(stack);
             if (left >= 0) {
                int barLeft = 11;
                int barRight = inner - numberWidth - 3;
-               ctx.fill(barLeft, y + 3, barRight, y + 6, -1945500652);
+               ctx.fill(barLeft, y + 3, barRight, y + 6, PvpCard.track());
                ctx.fill(barLeft, y + 3, barLeft + Math.round((barRight - barLeft) * left / 100.0F), y + 6, PvpCard.durabilityBar(left));
                String text = String.valueOf(left);
                CardText.draw(ctx, text, (float)(inner - CardText.width(text)), (float)y, PvpCard.durabilityText(left), true);

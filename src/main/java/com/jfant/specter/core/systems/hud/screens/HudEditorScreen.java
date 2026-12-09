@@ -1,5 +1,6 @@
 package com.jfant.specter.core.systems.hud.screens;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.jfant.specter.core.SpecterCore;
 import com.jfant.specter.core.gui.GuiTheme;
@@ -29,18 +30,41 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.util.Mth;
 
 public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
-   private static final Color SPLIT_LINES_COLOR = new Color(190, 130, 255, 90);
-   private static final Color INACTIVE_BG_COLOR = new Color(215, 60, 105, 45);
-   private static final Color INACTIVE_OL_COLOR = new Color(225, 75, 120, 190);
-   private static final Color HOVER_BG_COLOR = new Color(255, 110, 199, 36);
-   private static final Color HOVER_OL_COLOR = new Color(255, 110, 199, 235);
-   private static final Color SELECTION_BG_COLOR = new Color(176, 64, 224, 38);
-   private static final Color SELECTION_OL_COLOR = new Color(196, 130, 255, 200);
-   private static final int PINK = -37177;
-   private static final String[] HINT = new String[]{
-      "Drag to move  ·  Right-click an element for its settings", "Right-click empty space to add  ·  Delete removes"
-   };
-   private static final String SETTINGS_LABEL = "HUD Settings";
+   // theme colours, refreshed every frame (Meteor's renderer takes Color objects)
+   private final Color splitLinesColor = new Color();
+   private final Color inactiveBg = new Color();
+   private final Color inactiveOl = new Color();
+   private final Color hoverBg = new Color();
+   private final Color hoverOl = new Color();
+   private final Color selectionBg = new Color();
+   private final Color selectionOl = new Color();
+   private static final String[] TOOLBAR = new String[]{"+ Add", "Snap", "Grid", "Style", "HUD Settings", "Done"};
+   private static final String[] STYLE_LABELS = styleLabels();
+   private static final float[] RECT = new float[4];
+   // resizing the selected card by a corner handle
+   private CardSpot resizing;
+   private float anchorX;
+   private float anchorY;
+   private int dirX;
+   private int dirY;
+   private float startW;
+   private float startH;
+   private double startScale;
+   // name chip text, rebuilt only when what it shows changes
+   private CardSpot chipFor;
+   private long chipKey = Long.MIN_VALUE;
+   private String chipText = "";
+
+   private static String[] styleLabels() {
+      com.jfant.specter.gui.theme.Param.HudStyle[] all = com.jfant.specter.gui.theme.Param.HudStyle.values();
+      String[] out = new String[all.length];
+      for (int i = 0; i < all.length; i++) out[i] = "Style: " + all[i].name();
+      return out;
+   }
+   private final int[][] tools = new int[TOOLBAR.length][4];
+   private int pressedTool = -1;
+   /** The card picked with a click: outline, handles, a name chip; arrows, R, S, Delete and the wheel act on it. */
+   private CardSpot selectedCard;
    private int cardX;
    private int cardY;
    private int cardW;
@@ -78,15 +102,23 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
    @Override
    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
       double s = SpecterCore.mc.getWindow().getGuiScale();
-      if (this.inCard(click.x(), click.y())) {
+      int tool = this.toolAt(click.x(), click.y());
+      if (tool < 0 && click.button() == InputConstants.MOUSE_BUTTON_LEFT && this.grabHandle(click.x(), click.y())) {
+         return true;
+      } else if (tool >= 0) {
          this.cardPressed = true;
+         this.pressedTool = tool;
+         return true;
+      } else if (this.inCard(click.x(), click.y())) {
          return true;
       } else {
          CardSpot card = CardLayout.at(click.x(), click.y());
          if (card != null) {
             this.heldCard = card;
+            this.selectedCard = card;
             return true;
          } else {
+            this.selectedCard = null;
             double mouseX = click.x();
             double mouseY = click.y();
             mouseX *= s;
@@ -138,12 +170,17 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
 
    @Override
    public boolean mouseReleased(MouseButtonEvent click) {
-      if (this.cardPressed) {
+      if (this.resizing != null) {
+         this.endResize();
+         return true;
+      } else if (this.cardPressed) {
          this.cardPressed = false;
-         if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && this.inButton(click.x(), click.y())) {
-            SpecterCore.mc.gui.setScreen(HudElementPanel.global(this));
+         int tool = this.toolAt(click.x(), click.y());
+         if (click.button() == InputConstants.MOUSE_BUTTON_LEFT && tool >= 0 && tool == this.pressedTool) {
+            this.useTool(tool);
          }
 
+         this.pressedTool = -1;
          return true;
       } else if (this.heldCard != null) {
          CardSpot card = this.heldCard;
@@ -197,6 +234,10 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
 
    @Override
    public boolean keyPressed(KeyEvent input) {
+      if (!this.pressed && this.selectedCard != null && this.cardKey(input)) {
+         return true;
+      }
+
       if (!this.pressed) {
          if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER) {
             HudElement hovered = this.getHovered(this.lastMouseX, this.lastMouseY);
@@ -247,6 +288,175 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
       return super.keyPressed(input);
    }
 
+   /** Keys for the selected card. True when used. */
+   private boolean cardKey(KeyEvent input) {
+      CardSpot card = this.selectedCard;
+      boolean shift = (input.modifiers() & InputConstants.MOD_SHIFT) != 0;
+      int step = shift ? 10 : 1;
+      switch (input.key()) {
+         case InputConstants.KEY_LEFT -> card.nudge(-step, 0);
+         case InputConstants.KEY_RIGHT -> card.nudge(step, 0);
+         case InputConstants.KEY_UP -> card.nudge(0, -step);
+         case InputConstants.KEY_DOWN -> card.nudge(0, step);
+         case InputConstants.KEY_DELETE -> {
+            if (card.owner().isActive()) card.owner().toggle();
+            this.selectedCard = null;
+         }
+         case InputConstants.KEY_R -> {
+            card.resetPlace();
+            if (card.owner().settings.get("scale") instanceof com.jfant.specter.core.settings.Setting<?> s) s.reset();
+         }
+         case InputConstants.KEY_S -> {
+            com.jfant.specter.render.HudCards.CardStyle[] all = com.jfant.specter.render.HudCards.CardStyle.values();
+            card.cardStyle(all[(card.cardStyle().ordinal() + 1) % all.length]);
+         }
+         case InputConstants.KEY_ESCAPE -> this.selectedCard = null;
+         default -> {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   @Override
+   public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+      CardSpot card = this.selectedCard;
+      if (card != null && CardLayout.at(mouseX, mouseY) == card
+         && card.owner().settings.get("scale") instanceof com.jfant.specter.core.settings.DoubleSetting scale) {
+         double step = Input.isKeyPressed(InputConstants.KEY_LSHIFT) ? 0.01 : 0.05;
+         double next = Math.round((scale.get() + Math.signum(verticalAmount) * step) * 100.0) / 100.0;
+         scale.set(Math.clamp(next, 0.25, 2.0));
+         return true;
+      }
+
+      return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+   }
+
+   private int toolAt(double x, double y) {
+      for (int i = 0; i < this.tools.length; i++) {
+         int[] t = this.tools[i];
+         if (x >= t[0] && x < t[0] + t[2] && y >= t[1] && y < t[1] + t[3]) return i;
+      }
+
+      return -1;
+   }
+
+   private void useTool(int i) {
+      switch (i) {
+         case 0 -> {
+            // HudAddPanel takes physical pixels, like the right-click on empty space
+            int s = SpecterCore.mc.getWindow().getGuiScale();
+            SpecterCore.mc.gui.setScreen(new HudAddPanel(this, this.width / 2 * s, this.height / 3 * s));
+         }
+         case 1 -> com.jfant.specter.render.CardDrag.snap = !com.jfant.specter.render.CardDrag.snap;
+         case 2 -> com.jfant.specter.render.CardDrag.grid = !com.jfant.specter.render.CardDrag.grid;
+         case 3 -> {
+            com.jfant.specter.gui.theme.Param.HudStyle[] all = com.jfant.specter.gui.theme.Param.HudStyle.values();
+            com.jfant.specter.gui.theme.Themes.tweak(com.jfant.specter.gui.theme.Param.HUD_STYLE, (Pal.hudStyle.ordinal() + 1) % all.length);
+         }
+         case 4 -> SpecterCore.mc.gui.setScreen(HudElementPanel.global(this));
+         default -> this.onClose();
+      }
+   }
+
+   private String toolLabel(int i) {
+      return switch (i) {
+         case 1 -> com.jfant.specter.render.CardDrag.snap ? "Snap: on" : "Snap: off";
+         case 2 -> com.jfant.specter.render.CardDrag.grid ? "Grid: on" : "Grid: off";
+         case 3 -> STYLE_LABELS[Pal.hudStyle.ordinal()];
+         default -> TOOLBAR[i];
+      };
+   }
+
+   /** Starts a resize when the press is on a corner handle of the selected card. */
+   private boolean grabHandle(double mx, double my) {
+      CardSpot card = this.selectedCard;
+      if (card == null || !CardLayout.liveRect(card, RECT)) return false;
+      if (!(card.owner().settings.get("scale") instanceof com.jfant.specter.core.settings.DoubleSetting scale)) return false;
+      float x1 = (float)Math.floor(RECT[0]) - 1;
+      float y1 = (float)Math.floor(RECT[1]) - 1;
+      float x2 = (float)Math.ceil(RECT[0] + RECT[2]) + 1;
+      float y2 = (float)Math.ceil(RECT[1] + RECT[3]) + 1;
+      for (int corner = 0; corner < 4; corner++) {
+         boolean right = (corner & 1) != 0;
+         boolean bottom = (corner & 2) != 0;
+         float hx = right ? x2 : x1;
+         float hy = bottom ? y2 : y1;
+         if (Math.abs(mx - hx) <= 3.5 && Math.abs(my - hy) <= 3.5) {
+            this.resizing = card;
+            this.dirX = right ? 1 : -1;
+            this.dirY = bottom ? 1 : -1;
+            this.anchorX = right ? RECT[0] : RECT[0] + RECT[2];
+            this.anchorY = bottom ? RECT[1] : RECT[1] + RECT[3];
+            this.startW = Math.max(1.0F, RECT[2]);
+            this.startH = Math.max(1.0F, RECT[3]);
+            this.startScale = scale.get();
+            com.jfant.specter.render.CardDrag.hold = true;
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /** Scales uniformly around the opposite corner, in steps of 0.01 (Shift: 0.05). */
+   private void resizeTick(double mx, double my) {
+      CardSpot card = this.resizing;
+      if (!Input.isButtonPressed(InputConstants.MOUSE_BUTTON_LEFT)) {
+         this.endResize();
+         return;
+      }
+
+      if (!(card.owner().settings.get("scale") instanceof com.jfant.specter.core.settings.DoubleSetting scale)) return;
+      double vx = (mx - this.anchorX) * this.dirX;
+      double vy = (my - this.anchorY) * this.dirY;
+      double f = (vx * this.startW + vy * this.startH) / (this.startW * this.startW + this.startH * this.startH);
+      double step = Input.isKeyPressed(InputConstants.KEY_LSHIFT) || Input.isKeyPressed(InputConstants.KEY_RSHIFT) ? 0.05 : 0.01;
+      double next = Math.clamp(Math.round(this.startScale * f / step) * step, 0.25, 2.0);
+      next = Math.round(next * 100.0) / 100.0;
+      if (Math.abs(next - scale.get()) > 1e-6) scale.set(next);
+      float k = (float)(next / this.startScale);
+      float w = this.startW * k;
+      float h = this.startH * k;
+      card.moveTo(this.dirX > 0 ? this.anchorX : this.anchorX - w, this.dirY > 0 ? this.anchorY : this.anchorY - h);
+   }
+
+   private void endResize() {
+      this.resizing = null;
+      com.jfant.specter.render.CardDrag.hold = false;
+   }
+
+   private void grid(GuiGraphicsExtractor ctx, int screenW, int screenH) {
+      int faint = Pal.a(Pal.divider, 0x16);
+      int strong = Pal.a(Pal.divider, 0x3A);
+      for (int x = 0; x < screenW; x += 10) ctx.fill(x, 0, x + 1, screenH, x % 50 == 0 ? strong : faint);
+      for (int y = 0; y < screenH; y += 10) ctx.fill(0, y, screenW, y + 1, y % 50 == 0 ? strong : faint);
+   }
+
+   @Override
+   public void removed() {
+      this.endResize();
+      super.removed();
+   }
+
+   private void themeColors() {
+      setColor(this.splitLinesColor, Pal.a(Pal.accent, 0x5A));
+      setColor(this.inactiveBg, Pal.a(Pal.danger, 0x2D));
+      setColor(this.inactiveOl, Pal.a(Pal.danger, 0xBE));
+      setColor(this.hoverBg, Pal.a(Pal.accent, 0x24));
+      setColor(this.hoverOl, Pal.a(Pal.accent, 0xEB));
+      setColor(this.selectionBg, Pal.a(Pal.accent2, 0x26));
+      setColor(this.selectionOl, Pal.a(Pal.accent2, 0xC8));
+   }
+
+   private static void setColor(Color c, int argb) {
+      c.r = argb >> 16 & 255;
+      c.g = argb >> 8 & 255;
+      c.b = argb & 255;
+      c.a = argb >>> 24;
+   }
+
    private void fillSelection(int mouseX, int mouseY) {
       int x1 = Math.min(this.clickX, mouseX);
       int x2 = Math.max(this.clickX, mouseX);
@@ -289,7 +499,7 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
    private void onRender(int mouseX, int mouseY) {
       for (HudElement element : this.hud) {
          if (!element.isActive()) {
-            this.renderElement(element, INACTIVE_BG_COLOR, INACTIVE_OL_COLOR);
+            this.renderElement(element, this.inactiveBg, this.inactiveOl);
          }
       }
 
@@ -298,7 +508,7 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
       }
 
       for (HudElement elementx : this.selection) {
-         this.renderElement(elementx, HOVER_BG_COLOR, HOVER_OL_COLOR);
+         this.renderElement(elementx, this.hoverBg, this.hoverOl);
       }
 
       if (this.pressed && !this.dragging) {
@@ -310,13 +520,13 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
          int x2 = Math.max(this.clickX, mouseX);
          int y1 = Math.min(this.clickY, mouseY);
          int y2 = Math.max(this.clickY, mouseY);
-         this.renderQuad(x1, y1, x2 - x1, y2 - y1, SELECTION_BG_COLOR, SELECTION_OL_COLOR);
+         this.renderQuad(x1, y1, x2 - x1, y2 - y1, this.selectionBg, this.selectionOl);
       }
 
       if (!this.pressed) {
          HudElement hovered = this.getHovered(mouseX, mouseY);
          if (hovered != null) {
-            this.renderElement(hovered, HOVER_BG_COLOR, HOVER_OL_COLOR);
+            this.renderElement(hovered, this.hoverBg, this.hoverOl);
          }
       }
    }
@@ -348,6 +558,7 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
       int s = SpecterCore.mc.getWindow().getGuiScale();
       mouseX *= s;
       mouseY *= s;
+      this.themeColors();
       Utils.unscaledProjection();
       boolean renderSplitLines = this.pressed && !this.selection.isEmpty() && this.moved;
       if (renderSplitLines || this.splitLinesAnimation > 0.0) {
@@ -366,73 +577,124 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
 
    private void renderCards(GuiGraphicsExtractor ctx, int mx, int my) {
       CardSpot hovered = this.heldCard != null ? this.heldCard : (this.pressed ? null : CardLayout.at(mx, my));
+      int screenW = SpecterCore.mc.getWindow().getGuiScaledWidth();
+      int screenH = SpecterCore.mc.getWindow().getGuiScaledHeight();
+      if (com.jfant.specter.render.CardDrag.grid) this.grid(ctx, screenW, screenH);
+      if (this.resizing != null) this.resizeTick(mx, my);
+      // snap guides of the drag in progress: dashed accent lines across the screen
+      float gx = com.jfant.specter.render.CardDrag.guideX;
+      float gy = com.jfant.specter.render.CardDrag.guideY;
+      if (this.heldCard != null) {
+         int guide = Pal.a(Pal.accent, 0xC0);
+         if (!Float.isNaN(gx)) {
+            int x = Math.round(gx);
+            for (int y = 0; y < screenH; y += 5) ctx.fill(x, y, x + 1, Math.min(screenH, y + 3), guide);
+         }
+
+         if (!Float.isNaN(gy)) {
+            int y = Math.round(gy);
+            for (int x = 0; x < screenW; x += 5) ctx.fill(x, y, Math.min(screenW, x + 3), y + 1, guide);
+         }
+      }
 
       for (CardSpot card : CardSpot.all()) {
-         float[] rect = CardLayout.liveRect(card);
-         if (rect != null) {
+         float[] rect = RECT;
+         if (CardLayout.liveRect(card, rect)) {
             int x1 = (int)Math.floor(rect[0]) - 1;
             int y1 = (int)Math.floor(rect[1]) - 1;
             int x2 = (int)Math.ceil(rect[0] + rect[2]) + 1;
             int y2 = (int)Math.ceil(rect[1] + rect[3]) + 1;
-            boolean hot = card == hovered;
-            if (hot) {
-               ctx.fill(x1, y1, x2, y2, 620719815);
+            boolean selected = card == this.selectedCard;
+            boolean hot = card == hovered || card == this.resizing;
+            if (hot && !selected) {
+               ctx.fill(x1, y1, x2, y2, Pal.a(Pal.accent, 0x18));
             }
 
-            int edge = hot ? -335581497 : 1623491327;
+            int edge = selected ? Pal.accent : hot ? Pal.a(Pal.divider, 0xE0) : Pal.a(Pal.divider, 0x60);
             ctx.fill(x1, y1, x2, y1 + 1, edge);
             ctx.fill(x1, y2 - 1, x2, y2, edge);
             ctx.fill(x1, y1 + 1, x1 + 1, y2 - 1, edge);
             ctx.fill(x2 - 1, y1 + 1, x2, y2 - 1, edge);
+            if (selected) {
+               int knob = Pal.knob;
+               for (int c = 0; c < 4; c++) {
+                  int hx = (c & 1) != 0 ? x2 : x1;
+                  int hy = (c & 2) != 0 ? y2 : y1;
+                  PurpleCard.fillRounded(ctx, hx - 2, hy - 2, hx + 2, hy + 2, 1, 15, knob, knob);
+                  PurpleCard.strokeRounded(ctx, hx - 2, hy - 2, hx + 2, hy + 2, 1, Pal.accent, Pal.accent);
+               }
+
+               this.nameChip(ctx, card, x1, y1, y2, screenW);
+            }
          }
       }
+   }
+
+   /** "Totem Counter · 65%" above the selected card (below it at the top of the screen). */
+   private void nameChip(GuiGraphicsExtractor ctx, CardSpot card, int x1, int y1, int y2, int screenW) {
+      long percent = card.owner().settings.get("scale") instanceof com.jfant.specter.core.settings.DoubleSetting scale ? Math.round(scale.get() * 100.0) : -1L;
+      com.jfant.specter.gui.theme.Param.HudStyle style = com.jfant.specter.render.HudCards.style(card);
+      long key = percent * 16L + style.ordinal();
+      if (card != this.chipFor || key != this.chipKey) {
+         this.chipFor = card;
+         this.chipKey = key;
+         this.chipText = card.owner().title + (percent >= 0 ? " · " + percent + "%" : "") + " · " + style.name();
+      }
+
+      String text = this.chipText;
+      int w = CardText.width(text) + 8;
+      int h = 12;
+      int x = Math.max(2, Math.min(x1, screenW - w - 2));
+      int y = y1 - h - 3 < 2 ? y2 + 3 : y1 - h - 3;
+      PurpleCard.fillRounded(ctx, x, y, x + w, y + h, 3, 15, Pal.tooltip, Pal.tooltip);
+      PurpleCard.strokeRounded(ctx, x, y, x + w, y + h, 3, Pal.accent, Pal.accent);
+      CardText.draw(ctx, text, (float)(x + 4), (float)(y + 2), Pal.textStrong, true);
    }
 
    private boolean inCard(double x, double y) {
       return x >= this.cardX && x < this.cardX + this.cardW && y >= this.cardY && y < this.cardY + this.cardH;
    }
 
-   private boolean inButton(double x, double y) {
-      return x >= this.buttonX && x < this.buttonX + this.buttonW && y >= this.buttonY && y < this.buttonY + this.buttonH;
-   }
-
+   /** The toolbar at the bottom: Add, Snap, Style, HUD Settings, Done. Fades while a card is dragged. */
    private void renderHint(GuiGraphicsExtractor ctx, int mx, int my) {
       int screenW = SpecterCore.mc.getWindow().getGuiScaledWidth();
       int screenH = SpecterCore.mc.getWindow().getGuiScaledHeight();
-      int textW = Math.max(CardText.width(HINT[0]), CardText.width(HINT[1]));
-      this.buttonW = CardText.width("HUD Settings") + 14;
-      this.buttonH = 16;
-      this.cardW = Math.min(screenW - 8, textW + this.buttonW + 14 + 12 + 8);
-      this.cardH = 34;
+      int bh = 16;
+      int gap = 4;
+      int total = 0;
+      for (int i = 0; i < TOOLBAR.length; i++) total += CardText.width(this.toolLabel(i)) + 14 + (i > 0 ? gap : 0);
+      this.cardW = Math.min(screenW - 8, total + 12);
+      this.cardH = bh + 10 + 11;
       this.cardX = (screenW - this.cardW) / 2;
       this.cardY = screenH - this.cardH - 6;
-      this.buttonX = this.cardX + this.cardW - this.buttonW - 8;
-      this.buttonY = this.cardY + (this.cardH - this.buttonH) / 2;
-      PurpleCard.card(ctx, this.cardX, this.cardY, this.cardX + this.cardW, this.cardY + this.cardH);
-      CardText.draw(ctx, HINT[0], (float)(this.cardX + 10), (float)(this.cardY + 8), -1911561, true);
-      CardText.draw(ctx, HINT[1], (float)(this.cardX + 10), (float)(this.cardY + 19), -4149795, true);
-      boolean hover = this.inButton(mx, my);
-      PurpleCard.fillRounded(
-         ctx,
-         this.buttonX,
-         this.buttonY,
-         this.buttonX + this.buttonW,
-         this.buttonY + this.buttonH,
-         3,
-         15,
-         hover ? -2135932704 : 1617964960,
-         hover ? 1617964960 : 1077942384
-      );
-      int edge = hover ? -37177 : -1333837902;
-      PurpleCard.strokeRounded(ctx, this.buttonX, this.buttonY, this.buttonX + this.buttonW, this.buttonY + this.buttonH, 3, edge, edge);
-      CardText.draw(
-         ctx,
-         "HUD Settings",
-         this.buttonX + (this.buttonW - CardText.width("HUD Settings")) / 2.0F,
-         this.buttonY + (this.buttonH - 8) / 2.0F,
-         hover ? -1 : -1911561,
-         true
-      );
+      float fade = this.heldCard != null ? 0.4F : 1.0F;
+      com.jfant.specter.render.QuadBatch.pushAlpha(fade);
+      try {
+         com.jfant.specter.render.HudCards.draw(ctx, com.jfant.specter.gui.theme.Param.HudStyle.Rounded, 1.0F, this.cardX, this.cardY, this.cardX + this.cardW, this.cardY + this.cardH, Pal.accent, Pal.accent2);
+         String tip = this.selectedCard != null
+            ? "Arrows move (Shift: 10)  ·  wheel: size  ·  S: style  ·  R: reset  ·  Delete: off  ·  Alt: no snap"
+            : "Drag cards (Alt: no snap)  ·  click to select  ·  right-click for settings";
+         CardText.draw(ctx, CardText.fit(tip, this.cardW - 12), (float)(this.cardX + 6), (float)(this.cardY + 5), Pal.textDim, true);
+         int x = this.cardX + 6;
+         int y = this.cardY + 16;
+         for (int i = 0; i < TOOLBAR.length; i++) {
+            String label = this.toolLabel(i);
+            int w = CardText.width(label) + 14;
+            this.tools[i][0] = x;
+            this.tools[i][1] = y;
+            this.tools[i][2] = w;
+            this.tools[i][3] = bh;
+            boolean hover = mx >= x && mx < x + w && my >= y && my < y + bh;
+            boolean lit = i == 1 && com.jfant.specter.render.CardDrag.snap;
+            PurpleCard.fillRounded(ctx, x, y, x + w, y + bh, 3, 15, hover ? Pal.buttonHover : Pal.buttonTop, hover ? Pal.buttonTop : Pal.buttonBottom);
+            int edge = hover || lit ? Pal.accent : Pal.edge;
+            PurpleCard.strokeRounded(ctx, x, y, x + w, y + bh, 3, edge, edge);
+            CardText.draw(ctx, label, x + (w - CardText.width(label)) / 2.0F, y + (bh - 8) / 2.0F, hover ? Pal.textStrong : Pal.text, true);
+            x += w + gap;
+         }
+      } finally {
+         com.jfant.specter.render.QuadBatch.popAlpha();
+      }
    }
 
    public static void renderElements(GuiGraphicsExtractor drawContext) {
@@ -468,13 +730,13 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
       double h = Utils.getWindowHeight();
       double w3 = w / 3.0;
       double h3 = h / 3.0;
-      int prevA = SPLIT_LINES_COLOR.a;
-      SPLIT_LINES_COLOR.a = (int)(SPLIT_LINES_COLOR.a * this.splitLinesAnimation);
+      int prevA = this.splitLinesColor.a;
+      this.splitLinesColor.a = (int)(this.splitLinesColor.a * this.splitLinesAnimation);
       this.renderSplitLine(renderer, w3, 0.0, w3, h);
       this.renderSplitLine(renderer, w3 * 2.0, 0.0, w3 * 2.0, h);
       this.renderSplitLine(renderer, 0.0, h3, w, h3);
       this.renderSplitLine(renderer, 0.0, h3 * 2.0, w, h3 * 2.0);
-      SPLIT_LINES_COLOR.a = prevA;
+      this.splitLinesColor.a = prevA;
       renderer.render();
    }
 
@@ -488,7 +750,7 @@ public class HudEditorScreen extends WidgetScreen implements Snapper.Container {
       }
 
       do {
-         renderer.line(x, y, x + incX, y + incY, SPLIT_LINES_COLOR);
+         renderer.line(x, y, x + incX, y + incY, this.splitLinesColor);
          x += incX * 2.0;
          y += incY * 2.0;
       } while (!(x >= destX) || !(y >= destY));

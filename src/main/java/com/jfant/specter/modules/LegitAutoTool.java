@@ -32,12 +32,10 @@ public class LegitAutoTool extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final Setting<Integer> delay = this.sgGeneral
       .add(new IntSetting.Builder().name("switch-delay").description("Ticks to wait before switching, like a person reaching for the key. 0 is instant.").defaultValue(2).range(0, 10).sliderRange(0, 10).build());
-   private final Setting<Boolean> switchBack = this.sgGeneral
-      .add(new BoolSetting.Builder().name("switch-back").description("Go back to the slot you had once you stop mining.").defaultValue(true).build());
    private final Setting<Integer> keepDurability = this.sgGeneral
       .add(
          new IntSetting.Builder()
-            .name("save-tools")
+            .name("min-durability")
             .description("Never pick a tool with this much durability or less left (0 lets tools break).")
             .defaultValue(3)
             .range(0, 50)
@@ -59,6 +57,16 @@ public class LegitAutoTool extends Module {
    private int origin = -1;
    private int ours = -1;
    private int backWait;
+
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("save-tools", "min-durability");
+   }
+
+   // switch-back and debug are on the shared Combat page now
+   {
+      this.settings.removed("switch-back");
+   }
 
    public LegitAutoTool() {
       super(SpecterClientAddon.TOOLS, "legit-auto-tool", "While you mine, switches to the fastest tool in your hotbar the way a player would (hotbar scroll, short delay), and back when you stop.");
@@ -133,8 +141,8 @@ public class LegitAutoTool extends Module {
    }
 
    private void giveBack() {
-      if (this.origin < 0 || !this.switchBack.get()) {
-         if (!this.switchBack.get()) {
+      if (this.origin < 0 || !CombatSettings.switchBack()) {
+         if (!CombatSettings.switchBack()) {
             this.origin = -1;
             this.ours = -1;
          }

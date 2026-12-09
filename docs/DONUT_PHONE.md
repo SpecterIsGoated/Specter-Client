@@ -71,7 +71,8 @@ Useful bits:
   `scroll(key)` + `begin/end`, `field(key)` + `textField`, `spinner`, `empty`, `badge`, `avatar`. Clicks fire on release
   and a press inside a scroll list that turns into a drag scrolls instead.
 - Raw input (games): override `mouseClicked/Released/Dragged/Scrolled`, `keyPressed`, `charTyped`; they only see input
-  no widget took.
+  no widget took. Return true from `wantsKeyboard()` to take the whole keyboard (Backspace and the chat key then
+  reach the app; `keyReleased` is sent too) - the Browser does this while its page has focus.
 - Icons: `AppIcon.painted(key, r -> { AppIcons.tile(r, top, bottom); AppIcons.glyph(r, shape); })` (vector, sharp at
   any size) or `AppIcon.texture(id)`.
 - Settings: return `AppSetting.toggle/choice/number(...)` from `settings()`; read with `setting.get(phone())`.
@@ -84,7 +85,8 @@ Useful bits:
 
 ## Built-in apps
 
-DonutGram, DonutTravel, Maps, Games (Snake, Minesweeper, Tic-Tac-Toe, Reaction, Memory), Specter (modules, settings,
+DonutGram, DonutTravel, Maps, Games (Snake, Minesweeper, Tic-Tac-Toe, Reaction, Memory), Browser (the Web Browse
+module's Chromium on the phone, `apps/BrowserApp`), Specter (modules, settings,
 HUD, client preferences - the real Specter systems, nothing duplicated), Profile, Settings, Chat.
 
 ## DonutGram backend
@@ -96,8 +98,16 @@ Lives in the Specter+ licence server Worker (`~/SpecterPlus/server`, `src/gram.j
   server checks Mojang's signature on that key. No password or session token is sent. Sessions are HMAC tokens under
   their own label, separate from Specter+ licence tokens.
 - Posting: one every 5 minutes per account (GRAM_UPLOAD_SECONDS in wrangler.toml), JPEG/PNG only, 1 MB, 64-2560 px, read from the file header; posts expire after
-  24 hours (hourly cron deletes them and their Discord message). Only Donut Phone posts (`X-Specter-Client` header - a
-  label, not a lock; the account check and limits are what is enforced).
+  24 hours (hourly cron deletes them and their Discord message).
+- Camera only (2026-11-25): the phone asks `POST /v1/gram/capture {width,height}` for a single-use ticket the moment a
+  photo is taken (15 min, 30 an hour); the upload sends it as `X-Gram-Capture`, and the server only takes the camera
+  encoder's exact JPEG (Java ImageIO, quality 0.86/0.7, same JFIF/tables, no EXIF, nothing after the end marker) at the
+  size the ticket fixed. Keep `GramImages.fit/jpeg` in step with server `src/gramcamera.js`.
+- Specter only: every `/v1/gram` call carries `X-Gram-Ts` + `X-Gram-Sig` (HMAC-SHA256, `GramSigning`) with a key that
+  is generated into release builds from `~/SpecterPlusSecrets/gram-client-key.txt` (`generateGramKey`, never in git)
+  and set on the server as the `GRAM_CLIENT_KEYS` secret (several allowed, for rotating). Switches:
+  `require_camera` / `require_signed` via `/admin/gram/config` (default on). A cracked jar can still pull the key out;
+  this stops scripts, curl and self-built clients, and a leaked key is rotated with the next release.
 - Discord is view-only: a channel webhook (`GRAM_DISCORD_WEBHOOK` secret) gets each post with name, picture and time.
 - Likes once per account, never on your own post; 3 reports hide a post until an admin restores or removes it.
 - Monthly rewards on the 1st (UTC): top 3 by likes received that month - a 30-day locked Specter+ key for non-members

@@ -9,10 +9,12 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.pvp.AimArbiter;
 import com.jfant.specter.pvp.AimMath;
 import com.jfant.specter.pvp.Melee;
 import com.jfant.specter.pvp.MouseTurns;
 import com.jfant.specter.pvp.Targets;
+import com.jfant.specter.modules.CombatSettings;
 import java.util.concurrent.ThreadLocalRandom;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.player.LocalPlayer;
@@ -30,8 +32,6 @@ public class AimAssist extends Module {
    private static final double STICKY_MARGIN = 0.45;
    private static final double STICKY_CAP = 540.0;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgTargets = this.settings.createGroup("Targets");
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
    private final Setting<Double> range = this.sgGeneral
       .add(new DoubleSetting.Builder().name("range").description("How far a target can be.").defaultValue(4.5).range(3.0, 8.0).sliderRange(3.0, 8.0).build());
    private final Setting<Double> fov = this.sgGeneral
@@ -76,26 +76,21 @@ public class AimAssist extends Module {
       .add(new BoolSetting.Builder().name("vertical").description("Also help up and down (more gently than side to side).").defaultValue(true).build());
    private final Setting<Boolean> weaponsOnly = this.sgGeneral
       .add(new BoolSetting.Builder().name("weapons-only").description("Only with a sword, axe, mace or trident in hand.").defaultValue(true).build());
-   private final Setting<Boolean> players = this.sgTargets
-      .add(new BoolSetting.Builder().name("players").description("Help onto players (never ones on your friends list).").defaultValue(true).build());
-   private final Setting<Boolean> hostiles = this.sgTargets
-      .add(new BoolSetting.Builder().name("hostiles").description("Help onto hostile mobs.").defaultValue(false).build());
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(
-         new BoolSetting.Builder()
-            .name("debug")
-            .description("Say in chat (only you see it) when the target changes, and the pace drawn for it.")
-            .defaultValue(false)
-            .build()
-      );
    @Nullable
    private LivingEntity target;
    private double pace = 1.0;
+   private long nextScan;
+   private float frameDelta = 1.0F;
    private double carryYaw;
    private double carryPitch;
    private long lastFrame;
    private double lastCenterYaw = 0.0 / 0.0;
    private double lastCenterPitch = 0.0 / 0.0;
+
+   // Targets and debug moved to the Combat page
+   {
+      this.settings.removed("players", "hostiles", "debug");
+   }
 
    public AimAssist() {
       super(
@@ -125,8 +120,10 @@ public class AimAssist extends Module {
          && GhostFreecam.on() == null
          && GhostFreelook.on() == null
          && !player.isUsingItem()
+         && !AimArbiter.denied(AimArbiter.Priority.ASSIST)
          && (!this.weaponsOnly.get() || Melee.isWeapon(player.getMainHandItem()))) {
          float delta = event.tickDelta;
+         this.frameDelta = delta;
          Vec3 eye = player.getEyePosition(delta);
          LivingEntity chosen = this.choose(player, eye, delta);
          if (chosen != this.target) {
@@ -134,7 +131,7 @@ public class AimAssist extends Module {
             this.pace = 0.85 + ThreadLocalRandom.current().nextDouble() * 0.3;
             this.carryYaw = this.carryPitch = 0.0;
             this.lastCenterYaw = 0.0 / 0.0;
-            if (this.debug.get() && chosen != null) {
+            if (CombatSettings.debug() && chosen != null) {
                this.info("Target %s, pace %.2f.", new Object[]{chosen.getName().getString(), this.pace});
             }
          }
@@ -191,6 +188,7 @@ public class AimAssist extends Module {
          }
       } else {
          this.lastCenterYaw = 0.0 / 0.0;
+         if (this.target != null && AimArbiter.denied(AimArbiter.Priority.ASSIST)) this.target = null;
       }
    }
 
@@ -199,16 +197,20 @@ public class AimAssist extends Module {
       double half = this.fov.get() / 2.0;
       if (this.target != null && this.valid(player, this.target) && angleTo(player, eye, this.target, delta) <= half * 1.3) {
          return this.target;
+      } else if (System.nanoTime() < this.nextScan) {
+         return null;
       } else {
+         this.nextScan = System.nanoTime() + 50_000_000L; // 20 scans a second is plenty
          LivingEntity best = null;
-         double bestAngle = half;
+         double bestRank = Double.MAX_VALUE;
 
          for (Entity entity : this.mc.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living && this.valid(player, living)) {
                double angle = angleTo(player, eye, living, delta);
-               if (angle <= bestAngle) {
+               double rank = Targets.rank(living, angle, eye.distanceTo(living.getBoundingBox().getCenter()));
+               if (angle <= half && rank < bestRank) {
                   best = living;
-                  bestAngle = angle;
+                  bestRank = rank;
                }
             }
          }
@@ -220,8 +222,8 @@ public class AimAssist extends Module {
    private boolean valid(LocalPlayer player, LivingEntity entity) {
       return entity != player
          && entity.isAlive()
-         && Targets.fightable(entity, this.players.get(), this.hostiles.get())
-         && player.getEyePosition().distanceTo(entity.getBoundingBox().getCenter()) <= this.range.get() + 1.0
+         && Targets.fightable(entity)
+         && player.getEyePosition(this.frameDelta).distanceTo(entity.getBoundingBox().getCenter()) <= this.range.get() + 1.0
          && player.hasLineOfSight(entity);
    }
 

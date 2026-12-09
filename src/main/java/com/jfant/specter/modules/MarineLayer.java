@@ -32,6 +32,7 @@ public class MarineLayer extends Module {
    private final SettingGroup sgShape = this.settings.createGroup("Shape");
    private final SettingGroup sgLook = this.settings.createGroup("Look");
    private final SettingGroup sgWhere = this.settings.createGroup("Where");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<MarineLayer.Preset> preset = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("preset"))
@@ -96,7 +97,7 @@ public class MarineLayer extends Module {
             .visible(() -> this.preset.get() == MarineLayer.Preset.Custom)
             .build()
       );
-   private final Setting<Double> patchiness = this.sgShape
+   private final Setting<Double> patchiness = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("patchiness")
@@ -107,7 +108,7 @@ public class MarineLayer extends Module {
             .visible(() -> this.preset.get() == MarineLayer.Preset.Custom)
             .build()
       );
-   private final Setting<Integer> patchSize = this.sgShape
+   private final Setting<Integer> patchSize = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("patch-size")
@@ -128,7 +129,7 @@ public class MarineLayer extends Module {
             .sliderRange(40, 120)
             .build()
       );
-   private final Setting<Double> drift = this.sgLook
+   private final Setting<Double> drift = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("drift")

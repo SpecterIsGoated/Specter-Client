@@ -3,6 +3,7 @@ package com.jfant.specter.modules;
 import com.jfant.specter.Scope;
 import com.jfant.specter.ScoreStore;
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.events.game.GameJoinedEvent;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.render.Render3DEvent;
@@ -16,6 +17,9 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.notify.Alerts;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.jfant.specter.core.utils.Utils;
 import com.jfant.specter.core.utils.render.RenderUtils;
 import com.jfant.specter.core.utils.render.color.Color;
@@ -49,8 +53,10 @@ public class DrownedDripstone extends Module {
    private static final int EAST = 2;
    private static final int NORTH = 4;
    private static final int SOUTH = 8;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Integer> stalactiteMinLength = this.sgGeneral
       .add(
          new IntSetting.Builder()
@@ -81,7 +87,7 @@ public class DrownedDripstone extends Module {
             })
             .build()
       );
-   private final Setting<Integer> maxY = this.sgGeneral
+   private final Setting<Integer> maxY = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-y")
@@ -96,7 +102,7 @@ public class DrownedDripstone extends Module {
             })
             .build()
       );
-   private final Setting<Integer> minY = this.sgGeneral
+   private final Setting<Integer> minY = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("min-y")
@@ -126,7 +132,7 @@ public class DrownedDripstone extends Module {
             })
             .build()
       );
-   private final Setting<Integer> stoneMinLength = this.sgGeneral
+   private final Setting<Integer> stoneMinLength = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("stone-min-length")
@@ -142,8 +148,7 @@ public class DrownedDripstone extends Module {
             })
             .build()
       );
-   private final Setting<Boolean> chat = this.sgGeneral
-      .add(new BoolSetting.Builder().name("chat").description("Print a line in chat the first time each hidden dripstone is found.").defaultValue(true).build());
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Dripstone Finder", false);
    private final Setting<SettingColor> stalactiteColor = this.sgRender
       .add(
          new ColorSetting.Builder()
@@ -172,7 +177,7 @@ public class DrownedDripstone extends Module {
             .sliderRange(32, 1024)
             .build()
       );
-   private final Setting<Integer> maxRender = this.sgRender
+   private final Setting<Integer> maxRender = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-render")
@@ -193,12 +198,15 @@ public class DrownedDripstone extends Module {
    private final Color lineColor = new Color();
    private String scope;
 
+   private final EspStyle espStyle = new EspStyle(this.sgAdvanced);
+
    public DrownedDripstone() {
       super(
          SpecterClientAddon.ESP,
          "dripstone-bypass",
          "Finds hidden stalactites and stalagmites under water, where the anti-xray leaves air needles in the water. Any real dripstone or hanging stone in the same needle is measured with it as one."
       );
+      this.alerts.migrate("chat", null);
    }
 
    @Override
@@ -349,11 +357,10 @@ public class DrownedDripstone extends Module {
       DripstoneScanner.Find find;
       while (budget > 0 && (find = this.announcements.poll()) != null) {
          budget--;
-         if (this.chat.get()) {
-            int y = find.kind() == DripstoneScanner.Kind.STALAGMITE ? find.bottomY() : find.topY();
-            int distance = (int)Math.sqrt(this.mc.player.distanceToSqr(find.x() + 0.5, y + 0.5, find.z() + 0.5));
-            this.info("%s (length %d) at %d, %d, %d (%d blocks away)", new Object[]{find.kind().title, find.length(), find.x(), y, find.z(), distance});
-         }
+         int y = find.kind() == DripstoneScanner.Kind.STALAGMITE ? find.bottomY() : find.topY();
+         int distance = (int)Math.sqrt(this.mc.player.distanceToSqr(find.x() + 0.5, y + 0.5, find.z() + 0.5));
+         String text = String.format("%s (length %d) at %d, %d, %d (%d blocks away)", find.kind().title, find.length(), find.x(), y, find.z(), distance);
+         this.alerts.send(new ItemStack(Items.POINTED_DRIPSTONE), "Hidden dripstone", text);
       }
    }
 
@@ -454,7 +461,8 @@ public class DrownedDripstone extends Module {
                this.lineColor.set(c.r, c.g, c.b, 255);
                double x = findx.x();
                double z = findx.z();
-               event.renderer.box(x, findx.bottomY(), z, x + 1.0, findx.topY() + 1, z + 1.0, c, this.lineColor, ShapeMode.Both, 0);
+               this.espStyle.colours(c, this.lineColor, this.mc.player.distanceToSqr(x + 0.5, findx.bottomY(), z + 0.5));
+               event.renderer.box(x, findx.bottomY(), z, x + 1.0, findx.topY() + 1, z + 1.0, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
                if (drawTracers && from != null) {
                   event.renderer.line(from.x, from.y, from.z, x + 0.5, (findx.bottomY() + findx.topY() + 1) / 2.0, z + 0.5, this.lineColor);
                }

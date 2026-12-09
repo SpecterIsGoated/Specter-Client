@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * The phone's own preferences ({@code specter/phone/config.json}): theme, wallpaper, dock, notification choices.
- * Position, scale and the chat-key behaviour are settings of the Donut Phone module instead, so they show up in the
+ * Position, scale and the open key are settings of the Donut Phone module instead, so they show up in the
  * Specter GUI too. Saved atomically a moment after a change.
  */
 public final class PhoneConfig {

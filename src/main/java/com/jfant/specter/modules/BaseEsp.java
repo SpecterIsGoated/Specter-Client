@@ -1,5 +1,6 @@
 package com.jfant.specter.modules;
 
+import com.jfant.specter.render.EntityIndex;
 import com.jfant.specter.Scope;
 import com.jfant.specter.SpecterClientAddon;
 import com.jfant.specter.core.SpecterCore;
@@ -16,6 +17,7 @@ import com.jfant.specter.core.renderer.ShapeMode;
 import com.jfant.specter.core.renderer.text.TextRenderer;
 import com.jfant.specter.core.settings.BoolSetting;
 import com.jfant.specter.core.settings.ColorSetting;
+import com.jfant.specter.core.settings.DoubleSetting;
 import com.jfant.specter.core.settings.EnumSetting;
 import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
@@ -25,6 +27,7 @@ import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.core.utils.render.RenderUtils;
 import com.jfant.specter.core.utils.render.color.Color;
 import com.jfant.specter.core.utils.render.color.SettingColor;
+import com.jfant.specter.reveal.BaseClusters;
 import com.jfant.specter.reveal.RevealStore;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -73,11 +76,11 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 
 public class BaseEsp extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Record");
    private final SettingGroup sgEntities = this.settings.createGroup("Entities");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
-   private final SettingGroup sgColors = this.settings.createGroup("Colors");
-   private final SettingGroup sgStorage = this.settings.createGroup("Storage");
+   private final SettingGroup sgColors = this.settings.createGroup("Colors", false);
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private static final List<Block> STORAGE_BLOCKS = withNewStorage(
       Blocks.CHEST,
       Blocks.TRAPPED_CHEST,
@@ -120,6 +123,14 @@ public class BaseEsp extends Module {
       }
       return List.copyOf(out);
    }
+   private static final List<Block> EXTRA_BLOCKS = List.of(
+      Blocks.BREWING_STAND,
+      Blocks.CHISELED_BOOKSHELF,
+      Blocks.DECORATED_POT,
+      Blocks.BEACON,
+      Blocks.LECTERN,
+      Blocks.JUKEBOX
+   );
    private static final List<Block> REDSTONE_BLOCKS = List.of(
       Blocks.PISTON,
       Blocks.STICKY_PISTON,
@@ -159,7 +170,16 @@ public class BaseEsp extends Module {
             .onChanged(v -> this.rebuildTracked())
             .build()
       );
-   private final Setting<Boolean> openedStorage = this.sgGeneral
+   private final Setting<Boolean> moreBlocks = this.sgGeneral
+      .add(
+         new BoolSetting.Builder()
+            .name("more-blocks")
+            .description("Also record brewing stands, chiseled bookshelves, decorated pots, beacons, lecterns and jukeboxes: the block entities of a lived-in base.")
+            .defaultValue(false)
+            .onChanged(v -> this.rebuildTracked())
+            .build()
+      );
+   private final Setting<Boolean> openedStorage = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("opened-storage")
@@ -170,7 +190,7 @@ public class BaseEsp extends Module {
             .visible(this.storage::get)
             .build()
       );
-   private final Setting<Boolean> removeMined = this.sgGeneral
+   private final Setting<Boolean> removeMined = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("remove-mined")
@@ -180,7 +200,7 @@ public class BaseEsp extends Module {
       );
    private final Setting<Boolean> itemFrames = this.sgEntities
       .add(new BoolSetting.Builder().name("item-frames").description("Record item frames and glow item frames.").defaultValue(true).build());
-   private final Setting<Boolean> frameLabels = this.sgEntities
+   private final Setting<Boolean> frameLabels = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("frame-labels")
@@ -189,7 +209,7 @@ public class BaseEsp extends Module {
             .visible(this.itemFrames::get)
             .build()
       );
-   private final Setting<Boolean> mapTargets = this.sgEntities
+   private final Setting<Boolean> mapTargets = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("map-targets")
@@ -198,7 +218,7 @@ public class BaseEsp extends Module {
             .visible(() -> this.itemFrames.get() && this.frameLabels.get())
             .build()
       );
-   private final Setting<Integer> frameLabelDistance = this.sgEntities
+   private final Setting<Integer> frameLabelDistance = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("frame-label-distance")
@@ -227,7 +247,7 @@ public class BaseEsp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<SettingColor> villagerSideColor = this.sgEntities
+   private final Setting<SettingColor> villagerSideColor = this.sgColors
       .add(
          new ColorSetting.Builder()
             .name("villager-side-color")
@@ -236,7 +256,7 @@ public class BaseEsp extends Module {
             .visible(this.villagers::get)
             .build()
       );
-   private final Setting<SettingColor> villagerLineColor = this.sgEntities
+   private final Setting<SettingColor> villagerLineColor = this.sgColors
       .add(
          new ColorSetting.Builder()
             .name("villager-line-color")
@@ -245,42 +265,111 @@ public class BaseEsp extends Module {
             .visible(this.villagers::get)
             .build()
       );
-   private final Setting<Boolean> multicolorEsp = this.sgRender
+   private final Setting<Boolean> clusterLabels = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
-            .name("multicolor-esp")
+            .name("cluster-labels")
+            .description("Group nearby recorded blocks into bases and label each one with what is in it and a loot score, e.g. \"Base: 38 containers, 4 ender, 2 spawners (score 61)\".")
+            .defaultValue(true)
+            .onChanged(v -> this.clusterDue = true)
+            .build()
+      );
+   private final Setting<Double> minScore = this.sgAdvanced
+      .add(
+         new DoubleSetting.Builder()
+            .name("min-score")
+            .description("Only label (and shrink to one box at a distance) bases with at least this loot score. A chest is 1, a shulker box 5, an ender chest 3, a spawner 8, a beacon 6.")
+            .defaultValue(8.0)
+            .range(1.0, 500.0)
+            .sliderRange(1.0, 100.0)
+            .onChanged(v -> this.drawListStale = true)
+            .build()
+      );
+   private final Setting<Integer> clusterRadius = this.sgAdvanced
+      .add(
+         new IntSetting.Builder()
+            .name("base-radius")
+            .description("Blocks closer than this to each other (on every axis, chained) belong to the same base.")
+            .defaultValue(12)
+            .range(4, 48)
+            .sliderRange(4, 32)
+            .onChanged(v -> this.clusterDue = true)
+            .build()
+      );
+   private final Setting<Boolean> lowDetail = this.sgAdvanced
+      .add(
+         new BoolSetting.Builder()
+            .name("low-detail")
+            .description("Draw a far base as one big box instead of every block in it. Saves frames on huge bases.")
+            .defaultValue(true)
+            .onChanged(v -> {
+               this.clusterDue = true;
+               this.drawListStale = true;
+            })
+            .build()
+      );
+   private final Setting<Integer> lowDetailDistance = this.sgAdvanced
+      .add(
+         new IntSetting.Builder()
+            .name("low-detail-distance")
+            .description("Bases further than this many blocks away are drawn as one box.")
+            .defaultValue(160)
+            .range(32, 1024)
+            .sliderRange(48, 512)
+            .visible(this.lowDetail::get)
+            .onChanged(v -> this.drawListStale = true)
+            .build()
+      );
+   private final Setting<Boolean> wanderingTraders = this.sgEntities
+      .add(new BoolSetting.Builder().name("wandering-traders").description("Mark wandering traders (formerly the Trader ESP module).").defaultValue(false).build());
+   private final Setting<Boolean> llamas = this.sgAdvanced
+      .add(new BoolSetting.Builder().name("llamas").description("Mark llamas, which trader llamas and caravans are made of.").defaultValue(false).build());
+   private final Setting<SettingColor> traderSideColor = this.sgColors
+      .add(
+         new ColorSetting.Builder()
+            .name("trader-side-color")
+            .description("Fill colour of trader and llama boxes.")
+            .defaultValue(new SettingColor(255, 140, 20, 50))
+            .visible(() -> this.wanderingTraders.get() || this.llamas.get())
+            .build()
+      );
+   private final Setting<SettingColor> traderLineColor = this.sgColors
+      .add(
+         new ColorSetting.Builder()
+            .name("trader-line-color")
+            .description("Outline and tracer colour of traders and llamas.")
+            .defaultValue(new SettingColor(255, 160, 40, 255))
+            .visible(() -> this.wanderingTraders.get() || this.llamas.get())
+            .build()
+      );
+   private final Setting<Boolean> colorByType = this.sgRender
+      .add(
+         new BoolSetting.Builder()
+            .name("color-by-type")
             .description(
-               "Give each kind of block's box its own colour, set under Colors: chests, barrels, shulkers, hoppers, redstone and so on. Villagers keep their own colour."
+               "Give each kind of block its own colour (box and tracer), set under Colors: chests, barrels, shulkers, hoppers, redstone and so on. Off uses side-color and line-color for everything. Villagers keep their own colour."
             )
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> multicolorTracers = this.sgRender
-      .add(
-         new BoolSetting.Builder()
-            .name("multicolor-tracers")
-            .description("Give each kind of block's tracer its own colour, set under Colors. Works with multicolor-esp on or off.")
-            .defaultValue(true)
-            .build()
-      );
-   private final Setting<SettingColor> sideColor = this.sgRender
+   private final Setting<SettingColor> sideColor = this.sgColors
       .add(
          new ColorSetting.Builder()
             .name("side-color")
-            .description("Fill colour of the boxes. With multicolor-esp on only its see-through level is used, so each fill matches its outline.")
+            .description("Fill colour of the boxes. With color-by-type on only its see-through level is used, so each fill matches its outline.")
             .defaultValue(new SettingColor(150, 60, 255, 50))
             .build()
       );
-   private final Setting<SettingColor> lineColor = this.sgRender
+   private final Setting<SettingColor> lineColor = this.sgColors
       .add(
          new ColorSetting.Builder()
             .name("line-color")
-            .description("Outline colour while multicolor-esp is off, and tracer colour while multicolor-tracers is off.")
+            .description("Outline and tracer colour while color-by-type is off.")
             .defaultValue(new SettingColor(190, 110, 255, 255))
-            .visible(() -> !this.multicolorEsp.get() || !this.multicolorTracers.get())
+            .visible(() -> !this.colorByType.get())
             .build()
       );
-   private final Setting<ShapeMode> shapeMode = this.sgRender
+   private final Setting<ShapeMode> shapeMode = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("shape-mode"))
                   .description("How the boxes are drawn."))
@@ -330,7 +419,7 @@ public class BaseEsp extends Module {
             .sliderRange(32, 1024)
             .build()
       );
-   private final Setting<Integer> maxRender = this.sgRender
+   private final Setting<Integer> maxRender = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-render")
@@ -356,6 +445,7 @@ public class BaseEsp extends Module {
    private final Setting<SettingColor> spawnerColor = this.tint("spawner-color", "Mob spawners.", new SettingColor(140, 70, 235, 255));
    private final Setting<SettingColor> furnaceColor = this.tint("furnace-color", "Furnaces, smokers and blast furnaces.", new SettingColor(90, 90, 90, 255));
    private final Setting<SettingColor> enchantingColor = this.tint("enchanting-color", "Enchanting tables.", new SettingColor(200, 30, 60, 255));
+   private final Setting<SettingColor> utilityColor = this.tint("utility-color", "Brewing stands, bookshelves, pots, beacons, lecterns and jukeboxes (more-blocks).", new SettingColor(60, 200, 220, 255));
    private final List<Setting<SettingColor>> tintSettings = List.of(
       this.chestColor,
       this.trappedChestColor,
@@ -368,9 +458,10 @@ public class BaseEsp extends Module {
       this.entityColor,
       this.spawnerColor,
       this.furnaceColor,
-      this.enchantingColor
+      this.enchantingColor,
+      this.utilityColor
    );
-   private final Setting<Boolean> forgetFar = this.sgStorage
+   private final Setting<Boolean> forgetFar = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("forget-far")
@@ -380,7 +471,7 @@ public class BaseEsp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> remember = this.sgStorage
+   private final Setting<Boolean> remember = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("remember")
@@ -388,7 +479,7 @@ public class BaseEsp extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> autosaveSeconds = this.sgStorage
+   private final Setting<Integer> autosaveSeconds = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("autosave-seconds")
@@ -400,6 +491,14 @@ public class BaseEsp extends Module {
             .build()
       );
    private final RevealStore store = new RevealStore();
+   // Base clustering (built off-thread from the block snapshot, see maybeCluster)
+   private volatile BaseClusters.Result clusters = BaseClusters.EMPTY;
+   private volatile List<String> clusterTexts = List.of();
+   private volatile boolean clusterDue;
+   private volatile boolean clusterRunning;
+   private long nextClusterMs;
+   private boolean[] lodCluster = new boolean[0];
+   private final List<BaseClusters.Cluster> lodDraw = new java.util.ArrayList<>();
    private final Color tracerColor = new Color();
    private final Color villagerTracerColor = new Color();
    private volatile Set<Block> trackedSet = Set.of();
@@ -461,7 +560,7 @@ public class BaseEsp extends Module {
                .name(name)
                .description(what + " Outline and tracer; the fill is the same colour, as see-through as side-color.")
                .defaultValue(color)
-               .visible(() -> this.multicolorEsp.get() || this.multicolorTracers.get())
+               .visible(this.colorByType::get)
                .build()
          );
    }
@@ -498,8 +597,14 @@ public class BaseEsp extends Module {
       } else if (block == Blocks.FURNACE || block == Blocks.SMOKER || block == Blocks.BLAST_FURNACE) {
          return BaseEsp.Tint.FURNACE;
       } else {
+         if (EXTRA_BLOCKS.contains(block)) return BaseEsp.Tint.UTILITY;
          return block == Blocks.ENCHANTING_TABLE ? BaseEsp.Tint.ENCHANTING : BaseEsp.Tint.REDSTONE;
       }
+   }
+
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("multicolor-esp", "color-by-type").removed("multicolor-tracers");
    }
 
    public BaseEsp() {
@@ -521,6 +626,10 @@ public class BaseEsp extends Module {
          set.addAll(REDSTONE_BLOCKS);
       }
 
+      if (this.moreBlocks.get()) {
+         set.addAll(EXTRA_BLOCKS);
+      }
+
       this.trackedSet = set;
       this.store.retainBlocks(set);
    }
@@ -534,6 +643,7 @@ public class BaseEsp extends Module {
       this.rebuildTracked();
       this.drawCount = 0;
       this.nextAutosaveMs = System.currentTimeMillis() + 1000L * this.autosaveSeconds.get().intValue();
+      com.jfant.specter.reveal.PacketTap.add(this.packetSink);
       this.scanner = Executors.newSingleThreadExecutor(runnable -> {
          Thread thread = new Thread(runnable, "specter-base-esp");
          thread.setDaemon(true);
@@ -543,6 +653,7 @@ public class BaseEsp extends Module {
 
    @Override
    public void onDeactivate() {
+      com.jfant.specter.reveal.PacketTap.remove(this.packetSink);
       if (this.scanner != null) {
          this.scanner.shutdownNow();
          this.scanner = null;
@@ -572,12 +683,12 @@ public class BaseEsp extends Module {
       }
    }
 
-   @EventHandler
-   private void onPacket(PacketEvent.Receive event) {
+   // Shared packet listener (see PacketTap): Name Intel reads the same chunk block-entity lists
+   private final java.util.function.Consumer<Packet<?>> packetSink = packet -> {
       if (this.storage.get() || this.redstone.get()) {
-         this.take(event.packet);
+         this.take(packet);
       }
-   }
+   };
 
    private void take(Packet<?> packet) {
       if (packet instanceof ClientboundBundlePacket bundle) {
@@ -665,6 +776,18 @@ public class BaseEsp extends Module {
          return Blocks.DISPENSER;
       } else if (type == BlockEntityTypes.DROPPER) {
          return Blocks.DROPPER;
+      } else if (type == BlockEntityTypes.BREWING_STAND) {
+         return Blocks.BREWING_STAND;
+      } else if (type == BlockEntityTypes.CHISELED_BOOKSHELF) {
+         return Blocks.CHISELED_BOOKSHELF;
+      } else if (type == BlockEntityTypes.DECORATED_POT) {
+         return Blocks.DECORATED_POT;
+      } else if (type == BlockEntityTypes.BEACON) {
+         return Blocks.BEACON;
+      } else if (type == BlockEntityTypes.LECTERN) {
+         return Blocks.LECTERN;
+      } else if (type == BlockEntityTypes.JUKEBOX) {
+         return Blocks.JUKEBOX;
       } else {
          return type == BlockEntityTypes.CRAFTER ? Blocks.CRAFTER : null;
       }
@@ -703,14 +826,17 @@ public class BaseEsp extends Module {
          boolean frames = this.itemFrames.get();
          boolean stands = this.armorStands.get();
          if ((frames || stands) && this.mc.level.getGameTime() % 20L == 0L) {
-            for (Entity entity : this.mc.level.entitiesForRendering()) {
-               if (frames && entity instanceof ItemFrame frame) {
-                  this.store.putMarker(RevealStore.Marker.ITEM_FRAME, entity.blockPosition().asLong());
+            if (frames) {
+               for (ItemFrame frame : EntityIndex.frames(this.mc)) {
+                  this.store.putMarker(RevealStore.Marker.ITEM_FRAME, frame.blockPosition().asLong());
                   if (this.frameLabels.get()) {
                      this.noteFrame(frame);
                   }
-               } else if (stands && entity instanceof ArmorStand stand && !stand.isInvisible()) {
-                  this.store.putMarker(RevealStore.Marker.ARMOR_STAND, entity.blockPosition().asLong());
+               }
+            }
+            if (stands) {
+               for (ArmorStand stand : EntityIndex.stands(this.mc)) {
+                  if (!stand.isInvisible()) this.store.putMarker(RevealStore.Marker.ARMOR_STAND, stand.blockPosition().asLong());
                }
             }
          }
@@ -722,6 +848,8 @@ public class BaseEsp extends Module {
          if (this.store.isDirty()) {
             this.refreshSnapshots();
          }
+
+         this.maybeCluster();
 
          if (this.drawListStale || this.mc.player.distanceToSqr(this.builtX, this.builtY, this.builtZ) > 16.0 || this.mc.level.getGameTime() % 10L == 0L) {
             this.buildDrawList();
@@ -919,6 +1047,100 @@ public class BaseEsp extends Module {
       this.standSnapshot = this.store.markerSnapshot(RevealStore.Marker.ARMOR_STAND);
       this.store.clearDirty();
       this.drawListStale = true;
+      this.clusterDue = true;
+   }
+
+   /** Loot weight of one recorded block for the base score. */
+   private static double weightOf(Block block) {
+      if (block == Blocks.SPAWNER) return 8.0;
+      if (block instanceof ShulkerBoxBlock) return 5.0;
+      if (block == Blocks.BEACON) return 6.0;
+      if (block == Blocks.ENDER_CHEST) return 3.0;
+      if (block instanceof CopperChestBlock) return 1.5;
+      if (block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST || block == Blocks.BARREL || block == Blocks.ENCHANTING_TABLE) return 1.0;
+      if (block == Blocks.HOPPER || block == Blocks.DISPENSER || block == Blocks.DROPPER || block == Blocks.CRAFTER) return 0.5;
+      if (EXTRA_BLOCKS.contains(block)) return 0.5;
+      if (block instanceof ShelfBlock || block == Blocks.FURNACE || block == Blocks.SMOKER || block == Blocks.BLAST_FURNACE) return 0.3;
+      return 0.1;
+   }
+
+   /** Starts a clustering pass on the worker when the snapshot changed (at most every 1.5 s). */
+   private void maybeCluster() {
+      if (!this.clusterDue || this.clusterRunning || this.scanner == null) return;
+      if (!this.clusterLabels.get() && !this.lowDetail.get()) return;
+      long now = System.currentTimeMillis();
+      if (now < this.nextClusterMs) return;
+      this.clusterDue = false;
+      this.clusterRunning = true;
+      this.nextClusterMs = now + 1500L;
+      long[] positions = this.snapshot;
+      Block[] kinds = this.snapshotBlocks;
+      int radius = this.clusterRadius.get();
+      try {
+         this.scanner.submit(() -> {
+            try {
+               double[] weights = new double[positions.length];
+               for (int i = 0; i < weights.length; i++) weights[i] = i < kinds.length ? weightOf(kinds[i]) : 0.1;
+               BaseClusters.Result result = BaseClusters.build(positions, weights, radius, 2);
+               List<String> texts = new java.util.ArrayList<>(result.clusters().size());
+               for (BaseClusters.Cluster c : result.clusters()) texts.add(clusterText(c, kinds));
+               this.clusters = result;
+               this.clusterTexts = texts;
+               this.mc.execute(() -> this.drawListStale = true);
+            } finally {
+               this.clusterRunning = false;
+            }
+         });
+      } catch (java.util.concurrent.RejectedExecutionException e) {
+         this.clusterRunning = false;
+      }
+   }
+
+   private static String clusterText(BaseClusters.Cluster c, Block[] kinds) {
+      int containers = 0, shulkers = 0, ender = 0, spawners = 0, machines = 0;
+      for (int i : c.members()) {
+         if (i >= kinds.length) continue;
+         Block b = kinds[i];
+         if (b == Blocks.SPAWNER) spawners++;
+         else if (b instanceof ShulkerBoxBlock) shulkers++;
+         else if (b == Blocks.ENDER_CHEST) ender++;
+         else if (b == Blocks.CHEST || b == Blocks.TRAPPED_CHEST || b == Blocks.BARREL || b instanceof CopperChestBlock || b instanceof ShelfBlock) containers++;
+         else if (b == Blocks.HOPPER || b == Blocks.DISPENSER || b == Blocks.DROPPER || b == Blocks.CRAFTER) machines++;
+      }
+      StringBuilder sb = new StringBuilder("Base: ");
+      boolean any = false;
+      if (containers > 0) { sb.append(containers).append(" containers"); any = true; }
+      if (shulkers > 0) { sb.append(any ? ", " : "").append(shulkers).append(" shulkers"); any = true; }
+      if (ender > 0) { sb.append(any ? ", " : "").append(ender).append(" ender"); any = true; }
+      if (spawners > 0) { sb.append(any ? ", " : "").append(spawners).append(spawners == 1 ? " spawner" : " spawners"); any = true; }
+      if (machines > 0) { sb.append(any ? ", " : "").append(machines).append(" hoppers/droppers"); any = true; }
+      if (!any) sb.append(c.size()).append(" blocks");
+      return sb.append(" (score ").append(Math.round(c.score())).append(")").toString();
+   }
+
+   @EventHandler
+   private void onRenderClusterLabels(Render2DEvent event) {
+      if (!this.clusterLabels.get() || this.mc.player == null) return;
+      BaseClusters.Result r = this.clusters;
+      List<String> texts = this.clusterTexts;
+      if (r.clusters().isEmpty() || r.source() != this.snapshot || texts.size() != r.clusters().size()) return;
+      TextRenderer text = TextRenderer.get();
+      double maxSq = (double)this.renderDistance.get().intValue() * this.renderDistance.get().intValue();
+      double min = this.minScore.get();
+      for (int i = 0; i < r.clusters().size(); i++) {
+         BaseClusters.Cluster c = r.clusters().get(i);
+         if (c.score() < min) continue;
+         double x = c.centerX(), y = c.maxY() + 1.5, z = c.centerZ();
+         if (this.mc.player.distanceToSqr(x, y, z) > maxSq) continue;
+         this.labelPos.set(x, y, z);
+         if (!NametagUtils.to2D(this.labelPos, 1.2)) continue;
+         String line = texts.get(i);
+         NametagUtils.begin(this.labelPos, event.graphics);
+         text.begin(event.graphics);
+         text.render(line, -text.getWidth(line, true) / 2.0, -text.getHeight(true), LABEL_OWNER, true);
+         text.end();
+         NametagUtils.end(event.graphics);
+      }
    }
 
    private void buildDrawList() {
@@ -941,6 +1163,7 @@ public class BaseEsp extends Module {
          }
 
          int n = 0;
+         this.updateLod();
          n = this.collect(this.snapshot, this.snapshotBlocks, BaseEsp.Tint.REDSTONE, false, eyeY, maxSq, n);
          if (this.itemFrames.get()) {
             n = this.collect(this.frameSnapshot, null, BaseEsp.Tint.ENTITY, false, eyeY, maxSq, n);
@@ -984,8 +1207,34 @@ public class BaseEsp extends Module {
       }
    }
 
+   /** Marks which clusters are far enough to be drawn as one box (see low-detail). */
+   private void updateLod() {
+      this.lodDraw.clear();
+      BaseClusters.Result r = this.clusters;
+      if (!this.lowDetail.get() || r.source() != this.snapshot || r.clusters().isEmpty()) {
+         this.lodCluster = new boolean[0];
+         return;
+      }
+      boolean[] lod = new boolean[r.clusters().size()];
+      double far = (double)this.lowDetailDistance.get() * this.lowDetailDistance.get();
+      double min = this.minScore.get();
+      for (int i = 0; i < lod.length; i++) {
+         BaseClusters.Cluster c = r.clusters().get(i);
+         if (c.score() < min) continue;
+         double dx = c.centerX() - this.builtX, dz = c.centerZ() - this.builtZ;
+         if (dx * dx + dz * dz > far) {
+            lod[i] = true;
+            this.lodDraw.add(c);
+         }
+      }
+      this.lodCluster = lod;
+   }
+
    private int collect(long[] positions, Block[] kinds, BaseEsp.Tint tint, boolean tall, double eyeY, double maxSq, int n) {
+      boolean[] lod = positions == this.snapshot ? this.lodCluster : null;
+      int[] clusterOf = lod != null && lod.length > 0 ? this.clusters.clusterOf() : null;
       for (int i = 0; i < positions.length; i++) {
+         if (clusterOf != null && i < clusterOf.length && clusterOf[i] >= 0 && lod[clusterOf[i]]) continue;
          long key = positions[i];
          double dx = BlockPos.getX(key) + 0.5 - this.builtX;
          double dy = BlockPos.getY(key) + (tall ? 1.0 : 0.5) - eyeY;
@@ -1009,6 +1258,19 @@ public class BaseEsp extends Module {
          this.renderVillagers(event);
       }
 
+      if (this.wanderingTraders.get() || this.llamas.get()) {
+         this.renderWanderers(event);
+      }
+
+      if (!this.lodDraw.isEmpty()) {
+         SettingColor lodSides = this.sideColor.get();
+         SettingColor lodLines = this.lineColor.get();
+         ShapeMode lodMode = this.shapeMode.get();
+         for (BaseClusters.Cluster c : this.lodDraw) {
+            event.renderer.box(c.minX(), c.minY(), c.minZ(), c.maxX() + 1, c.maxY() + 1, c.maxZ() + 1, lodSides, lodLines, lodMode, 0);
+         }
+      }
+
       if (this.drawCount != 0) {
          SettingColor sides = this.sideColor.get();
          SettingColor lines = this.lineColor.get();
@@ -1018,8 +1280,8 @@ public class BaseEsp extends Module {
          int tracerTopY = this.tracerYLimit.get() ? this.tracerMaxY.get() : 2147483647;
          this.tracerColor.set((Color)lines);
          this.tracerColor.a = lines.a * this.tracerOpacity.get() / 100;
-         boolean multiBoxes = this.multicolorEsp.get();
-         boolean multiTracers = this.multicolorTracers.get();
+         boolean multiBoxes = this.colorByType.get();
+         boolean multiTracers = multiBoxes;
          if (multiBoxes || multiTracers) {
             for (int t = 0; t < TINTS.length; t++) {
                SettingColor color = this.tintSettings.get(t).get();
@@ -1067,6 +1329,28 @@ public class BaseEsp extends Module {
       }
    }
 
+   /** Wandering traders and llamas (what the Trader ESP module used to draw). */
+   private void renderWanderers(Render3DEvent event) {
+      if (this.mc.level == null || this.mc.player == null) return;
+      SettingColor sides = this.traderSideColor.get();
+      SettingColor lines = this.traderLineColor.get();
+      ShapeMode mode = this.shapeMode.get();
+      Vec3 from = RenderUtils.center;
+      boolean drawTracers = this.tracers.get() && from != null;
+      double maxSq = (double)this.renderDistance.get().intValue() * this.renderDistance.get().intValue();
+      boolean traders = this.wanderingTraders.get(), llamaOn = this.llamas.get();
+      for (Entity entity : EntityIndex.wanderers(this.mc)) {
+         boolean match = traders && entity instanceof net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader
+            || llamaOn && entity instanceof net.minecraft.world.entity.animal.equine.Llama;
+         if (!match || entity.isRemoved() || entity.distanceToSqr(this.mc.player) > maxSq) continue;
+         Vec3 pos = entity.getPosition(event.tickDelta);
+         double half = entity.getBbWidth() / 2.0F;
+         double height = entity.getBbHeight();
+         event.renderer.box(pos.x - half, pos.y, pos.z - half, pos.x + half, pos.y + height, pos.z + half, sides, lines, mode, 0);
+         if (drawTracers) event.renderer.line(from.x, from.y, from.z, pos.x, pos.y + height / 2.0, pos.z, lines);
+      }
+   }
+
    private void renderVillagers(Render3DEvent event) {
       if (this.mc.level != null && this.mc.player != null) {
          SettingColor sides = this.villagerSideColor.get();
@@ -1083,8 +1367,8 @@ public class BaseEsp extends Module {
 
          double maxSq = (double)this.renderDistance.get().intValue() * this.renderDistance.get().intValue();
 
-         for (Entity entity : this.mc.level.entitiesForRendering()) {
-            if (entity instanceof Villager && !(entity.distanceToSqr(this.mc.player) > maxSq)) {
+         for (Villager entity : EntityIndex.villagers(this.mc)) {
+            if (!entity.isRemoved() && !(entity.distanceToSqr(this.mc.player) > maxSq)) {
                Vec3 pos = entity.getPosition(event.tickDelta);
                double half = entity.getBbWidth() / 2.0F;
                double height = entity.getBbHeight();
@@ -1178,6 +1462,7 @@ public class BaseEsp extends Module {
       ENTITY,
       SPAWNER,
       FURNACE,
-      ENCHANTING;
+      ENCHANTING,
+      UTILITY;
    }
 }

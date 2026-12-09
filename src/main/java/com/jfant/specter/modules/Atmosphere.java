@@ -28,11 +28,12 @@ import net.minecraft.world.level.dimension.DimensionType.Skybox;
 public class Atmosphere extends Module {
    private static Atmosphere instance;
    private static volatile boolean on;
-   private final SettingGroup sgSky = this.settings.getDefaultGroup();
-   private final SettingGroup sgSun = this.settings.createGroup("Sunrise & Sunset");
+   private final SettingGroup sgSky = this.settings.createGroup("Sky");
+   private final SettingGroup sgSun = this.settings.createGroup("Sun & Horizon");
    private final SettingGroup sgClouds = this.settings.createGroup("Clouds");
    private final SettingGroup sgWeather = this.settings.createGroup("Fog & Weather");
-   private final SettingGroup sgColors = this.settings.createGroup("Custom Colors");
+   private final SettingGroup sgColors = this.settings.createGroup("Custom Colors", false);
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> sky = this.sgSky
       .add(
          new BoolSetting.Builder()
@@ -41,7 +42,7 @@ public class Atmosphere extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> saturation = this.sgSky
+   private final Setting<Double> saturation = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("sky-saturation")
@@ -61,7 +62,7 @@ public class Atmosphere extends Module {
             .sliderRange(0.4, 1.6)
             .build()
       );
-   private final Setting<Double> haze = this.sgSky
+   private final Setting<Double> haze = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("haze")
@@ -71,7 +72,7 @@ public class Atmosphere extends Module {
             .sliderRange(0.2, 3.0)
             .build()
       );
-   private final Setting<Double> sunGlow = this.sgSky
+   private final Setting<Double> sunGlow = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("sun-glow")
@@ -91,7 +92,7 @@ public class Atmosphere extends Module {
             .sliderRange(0.0, 2.5)
             .build()
       );
-   private final Setting<Double> sunriseIntensity = this.sgSun
+   private final Setting<Double> sunriseIntensity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("sunrise-intensity")
@@ -127,7 +128,7 @@ public class Atmosphere extends Module {
                .visible(this.clouds::get))
             .build()
       );
-   private final Setting<Atmosphere.Size> cloudSize = this.sgClouds
+   private final Setting<Atmosphere.Size> cloudSize = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("cloud-size"))
                      .description("How big the cloud shapes are across the sky."))
@@ -135,10 +136,19 @@ public class Atmosphere extends Module {
                .visible(this.clouds::get))
             .build()
       );
-   private final Setting<Double> cloudDetail = this.sgClouds
+   private final Setting<Atmosphere.CloudResolution> cloudResolution = this.sgAdvanced
+      .add(
+         new EnumSetting.Builder<Atmosphere.CloudResolution>()
+            .name("cloud-resolution")
+            .description("How much ray-march work the clouds get. Full is the sharpest; Half does about half the GPU work for slightly softer clouds. Use it when clouds cost frames.")
+            .defaultValue(Atmosphere.CloudResolution.Full)
+            .visible(this.clouds::get)
+            .build()
+      );
+   private final Setting<Double> cloudDetail = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
-            .name("cloud-detail")
+            .name("cloud-sharpness")
             .description(
                "How deeply billows are carved into the sides and tops. Low is smooth, high is cauliflower. The billows slowly churn, so clouds change shape as they drift."
             )
@@ -148,7 +158,7 @@ public class Atmosphere extends Module {
             .visible(this.clouds::get)
             .build()
       );
-   private final Setting<Integer> windDirection = this.sgClouds
+   private final Setting<Integer> windDirection = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("wind-direction")
@@ -170,7 +180,7 @@ public class Atmosphere extends Module {
             .visible(this.clouds::get)
             .build()
       );
-   private final Setting<Double> cloudOpacity = this.sgClouds
+   private final Setting<Double> cloudOpacity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("cloud-opacity")
@@ -181,7 +191,7 @@ public class Atmosphere extends Module {
             .visible(this.clouds::get)
             .build()
       );
-   private final Setting<Integer> cloudHeight = this.sgClouds
+   private final Setting<Integer> cloudHeight = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("cloud-height")
@@ -192,7 +202,7 @@ public class Atmosphere extends Module {
             .visible(this.clouds::get)
             .build()
       );
-   private final Setting<Double> cloudSpeed = this.sgClouds
+   private final Setting<Double> cloudSpeed = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("cloud-speed")
@@ -203,7 +213,7 @@ public class Atmosphere extends Module {
             .visible(this.clouds::get)
             .build()
       );
-   private final Setting<Double> highClouds = this.sgClouds
+   private final Setting<Double> highClouds = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("high-clouds")
@@ -223,7 +233,7 @@ public class Atmosphere extends Module {
             .visible(this.clouds::get)
             .build()
       );
-   private final Setting<Double> shadowStrength = this.sgClouds
+   private final Setting<Double> shadowStrength = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("shadow-strength")
@@ -234,10 +244,10 @@ public class Atmosphere extends Module {
             .visible(() -> this.clouds.get() && this.cloudShadows.get())
             .build()
       );
-   private final Setting<Boolean> vanillaClouds = this.sgClouds
+   private final Setting<Boolean> vanillaClouds = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
-            .name("keep-vanilla-clouds")
+            .name("show-vanilla-clouds")
             .description("Keep Minecraft's block clouds as well (at the cloud height above).")
             .defaultValue(false)
             .build()
@@ -255,7 +265,7 @@ public class Atmosphere extends Module {
    private final Setting<Boolean> weather = this.sgWeather
       .add(
          new BoolSetting.Builder()
-            .name("weather-effects")
+            .name("storm-look")
             .description("Rain greys the sky, thickens the clouds into storm clouds and pulls the fog in; lightning lights up the clouds.")
             .defaultValue(true)
             .build()
@@ -322,6 +332,7 @@ public class Atmosphere extends Module {
          SpecterClientAddon.VISUALS, "atmosphere", "A new sky: deep blue days, cinematic sunsets, soft drifting clouds with shadows, weather. Only you see it."
       );
       instance = this;
+      this.settings.alias("cloud-detail", "cloud-sharpness").alias("keep-vanilla-clouds", "show-vanilla-clouds").alias("weather-effects", "storm-look");
    }
 
    @Override
@@ -393,7 +404,7 @@ public class Atmosphere extends Module {
          Atmosphere.Quality q = this.cloudQuality.get();
          p.lowClouds = true;
          p.cloudQuality = q.level;
-         p.steps = q.steps;
+         p.steps = Math.max(1.0F, q.steps * this.cloudResolution.get().work);
          p.coverage = (float)Mth.clamp(this.cloudDensity.get() + p.rain * 0.38 + p.thunder * 0.15, 0.0, 0.97);
          Atmosphere.Style style = this.cloudStyle.get();
          if (!this.lookPrimed) {
@@ -488,6 +499,18 @@ public class Atmosphere extends Module {
       }
 
       return this.fogColor;
+   }
+
+   public static enum CloudResolution {
+      Full(1.0F),
+      Balanced(0.75F),
+      Half(0.5F);
+
+      final float work;
+
+      private CloudResolution(float work) {
+         this.work = work;
+      }
    }
 
    public static enum Quality {

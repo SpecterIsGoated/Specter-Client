@@ -79,7 +79,7 @@ public class SpawnerProtect extends Module {
    private static final double FACING = 35.0;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgRescue = this.settings.createGroup("Rescue");
-   private final SettingGroup sgWebhook = this.settings.createGroup("Webhook");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> detectBreaks = this.sgGeneral
       .add(
          new BoolSetting.Builder()
@@ -98,7 +98,7 @@ public class SpawnerProtect extends Module {
             .sliderRange(16.0, 128.0)
             .build()
       );
-   private final Setting<Integer> threshold = this.sgGeneral
+   private final Setting<Integer> threshold = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("block-update-threshold")
@@ -108,7 +108,7 @@ public class SpawnerProtect extends Module {
             .sliderRange(1, 20)
             .build()
       );
-   private final Setting<Integer> window = this.sgGeneral
+   private final Setting<Integer> window = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("block-update-window")
@@ -153,7 +153,7 @@ public class SpawnerProtect extends Module {
             .defaultValue(true)
             .build()
       );
-   private final WebhookSettings webhook = new WebhookSettings(this.sgWebhook, "Spawner Protect");
+   private final WebhookSettings webhook = new WebhookSettings(this.sgAdvanced, "Spawner Protect");
    private final Random random = new Random();
    private final Long2LongOpenHashMap breaks = new Long2LongOpenHashMap();
    private final Set<UUID> watched = new HashSet<>();

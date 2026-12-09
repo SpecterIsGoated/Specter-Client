@@ -4,6 +4,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.jfant.specter.Scope;
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.SpecterCore;
 import com.jfant.specter.core.events.game.GameJoinedEvent;
 import com.jfant.specter.core.events.game.GameLeftEvent;
@@ -21,6 +22,11 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.bypass.BypassToast;
+import com.jfant.specter.notify.Alerts;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.jfant.specter.core.utils.Utils;
 import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.core.utils.render.color.Color;
@@ -66,24 +72,17 @@ public class SpawnerNotifier extends Module {
    private static final int MAX_TAGS = 24;
    private static final int RING_SEGMENTS = 64;
    private final RevealStore store = new RevealStore();
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
    private final SettingGroup sgNametags = this.settings.createGroup("Nametags");
-   private final SettingGroup sgStorage = this.settings.createGroup("Storage");
-   private final Setting<Boolean> chat = this.sgGeneral
-      .add(new BoolSetting.Builder().name("chat").description("Print a line in chat the first time each spawner is seen.").defaultValue(true).build());
-   private final Setting<Boolean> sound = this.sgGeneral
-      .add(
-         new BoolSetting.Builder()
-            .name("sound")
-            .description("Play a ding when a new spawner is found - once per batch of finds, not once per spawner. Only you hear it.")
-            .defaultValue(true)
-            .build()
-      );
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
+   // One ding per batch of finds, not per spawner (so Alerts.send's per-call sound is not used here)
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Spawner Notifier", false);
    private final Setting<Integer> groupRange = this.sgGeneral
       .add(
          new IntSetting.Builder()
-            .name("group-range")
+            .name("group-nearby")
             .description("Spawners within this many blocks of each other count as one spot, reported in one line with how many there are.")
             .defaultValue(16)
             .min(1)
@@ -102,7 +101,7 @@ public class SpawnerNotifier extends Module {
             .sliderRange(0.0, 384.0)
             .build()
       );
-   private final Setting<Double> beamWidth = this.sgRender
+   private final Setting<Double> beamWidth = this.sgAdvanced
       .add(new DoubleSetting.Builder().name("beam-width").description("How thick the beam is.").defaultValue(0.5).min(0.05).sliderRange(0.1, 2.0).build());
    private final Setting<Boolean> drawBox = this.sgRender
       .add(new BoolSetting.Builder().name("box").description("Also draw a box around the spawner block itself.").defaultValue(true).build());
@@ -116,7 +115,7 @@ public class SpawnerNotifier extends Module {
             .sliderRange(64, 2048)
             .build()
       );
-   private final Setting<Integer> maxRender = this.sgRender
+   private final Setting<Integer> maxRender = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-render")
@@ -143,7 +142,7 @@ public class SpawnerNotifier extends Module {
             .visible(this.nametags::get)
             .build()
       );
-   private final Setting<Integer> nametagDistance = this.sgNametags
+   private final Setting<Integer> nametagDistance = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("nametag-distance")
@@ -154,7 +153,7 @@ public class SpawnerNotifier extends Module {
             .visible(this.nametags::get)
             .build()
       );
-   private final Setting<Double> nametagScale = this.sgNametags
+   private final Setting<Double> nametagScale = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("nametag-scale")
@@ -165,7 +164,7 @@ public class SpawnerNotifier extends Module {
             .visible(this.nametags::get)
             .build()
       );
-   private final Setting<Boolean> remember = this.sgStorage
+   private final Setting<Boolean> remember = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("remember")
@@ -191,8 +190,12 @@ public class SpawnerNotifier extends Module {
    private final Vector3d labelPos = new Vector3d();
    private int tagTicks;
 
+   private final EspStyle espStyle = new EspStyle(this.sgAdvanced);
+
    public SpawnerNotifier() {
       super(SpecterClientAddon.ESP, "spawner-notifier", "Announces every spawner the server sends and marks it with a cyan beam.");
+      this.settings.alias("group-range", "group-nearby");
+      this.alerts.migrate("chat", null);
    }
 
    @Override
@@ -292,8 +295,14 @@ public class SpawnerNotifier extends Module {
          this.heldTicks++;
          this.quietTicks = arrived ? 0 : this.quietTicks + 1;
          if (this.quietTicks >= 10 || this.heldTicks >= 60) {
-            int spots = !this.chat.get() && !this.sound.get() ? 0 : this.describeSpots(this.chat.get());
-            if (spots > 0 && this.sound.get()) {
+            boolean chat = this.alerts.chat();
+            boolean ding = this.alerts.sound.get() && this.alerts.notify.get() != Alerts.Mode.Off;
+            int spots = !chat && !ding && !this.alerts.toast() ? 0 : this.describeSpots(chat);
+            if (spots > 0 && this.alerts.toast()) {
+               BypassToast.addOrUpdate(new ItemStack(Items.SPAWNER), "Spawners found", Component.literal(spots + (spots == 1 ? " new spot" : " new spots")), false);
+            }
+
+            if (spots > 0 && ding) {
                this.mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ARROW_HIT_PLAYER, 1.0F, 1.0F));
             }
 
@@ -512,7 +521,8 @@ public class SpawnerNotifier extends Module {
                   double y = BlockPos.getY(posx);
                   double z = BlockPos.getZ(posx);
                   if (box) {
-                     event.renderer.box(x, y, z, x + 1.0, y + 1.0, z + 1.0, c, this.lineColor, ShapeMode.Both, 0);
+                     this.espStyle.colours(c, this.lineColor, this.mc.player.distanceToSqr(x + 0.5, y + 0.5, z + 0.5));
+                     event.renderer.box(x, y, z, x + 1.0, y + 1.0, z + 1.0, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
                   }
 
                   if (height > 0.0) {

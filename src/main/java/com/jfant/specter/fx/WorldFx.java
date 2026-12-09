@@ -85,7 +85,13 @@ public final class WorldFx {
    private static GpuTextureView frameCopyView;
    private static long preparedFrame = -1L;
    private static long solidDepthFrame = -1L;
-   private static boolean failed;
+   // One guard per effect: an error in the wet pass no longer takes the fog, glow and grade down with it, and each
+   // effect retries after a pause instead of staying dead until restart.
+   private static final FxGuard SETUP = new FxGuard("world effects (setup)", LOG);
+   private static final FxGuard WET_GUARD = new FxGuard("wet ground", LOG);
+   private static final FxGuard BIO_GUARD = new FxGuard("bioluminescence", LOG);
+   private static final FxGuard FOG_GUARD = new FxGuard("marine layer", LOG);
+   private static final FxGuard GRADE_GUARD = new FxGuard("colour grading", LOG);
    private static boolean subscribed;
 
    private static RenderPipeline base(String name, BindGroupLayout samplers, ColorTargetState color) {
@@ -125,8 +131,22 @@ public final class WorldFx {
       return MixinPlugin.isIrisPresent && RenderUtils.isShaderPackInUse();
    }
 
+   /** Why the effects are not drawing right now, or an empty string. For the module settings to show. */
+   public static String status() {
+      for (FxGuard g : new FxGuard[] {SETUP, WET_GUARD, BIO_GUARD, FOG_GUARD, GRADE_GUARD}) {
+         String s = g.status();
+         if (!s.isEmpty()) return s;
+      }
+      try {
+         if (anyOn() && shaderPack()) return "Off: a shader pack (Iris) is active and replaces the world render.";
+      } catch (LinkageError | RuntimeException e) {
+         // Iris API not usable: nothing to report
+      }
+      return "";
+   }
+
    public static void captureSolidDepth() {
-      if (!failed && Bioluminescence.on()) {
+      if (BIO_GUARD.ok() && Bioluminescence.on()) {
          try {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) {
@@ -136,17 +156,17 @@ public final class WorldFx {
             solidDepth = copyDepth(solidDepth, "specter-fx-solid-depth", mc.gameRenderer.mainRenderTarget());
             solidDepthFrame = Motion.frameCount();
          } catch (LinkageError | RuntimeException var1) {
-            fail(var1);
+            BIO_GUARD.fail(var1);
          }
       }
    }
 
    public static void afterWorld(Matrix4f projection, Matrix4f view, float tickProgress) {
-      if (!failed && (Bioluminescence.on() || MarineLayer.on() || RealisticRain.on())) {
+      if (SETUP.ok() && (Bioluminescence.on() && BIO_GUARD.ok() || MarineLayer.on() && FOG_GUARD.ok() || RealisticRain.on() && WET_GUARD.ok())) {
          Minecraft mc = Minecraft.getInstance();
          if (mc.level != null) {
             try {
-               if (shaderPack()) {
+               if (FxGuard.shaderPackBlocks("Specter world effects", shaderPack())) {
                   return;
                }
 
@@ -154,9 +174,9 @@ public final class WorldFx {
                   return;
                }
 
-               boolean bio = params.bio && params.bioStrength > 0.001F && solidDepthFrame == Motion.frameCount();
-               boolean fog = params.fog && params.fogStrength > 0.001F;
-               boolean wet = params.wet && params.wetness > 0.002F && WetMap.update(mc.level, params.worldX, params.worldZ);
+               boolean bio = BIO_GUARD.ok() && params.bio && params.bioStrength > 0.001F && solidDepthFrame == Motion.frameCount();
+               boolean fog = FOG_GUARD.ok() && params.fog && params.fogStrength > 0.001F;
+               boolean wet = WET_GUARD.ok() && params.wet && params.wetness > 0.002F && WetMap.update(mc.level, params.worldX, params.worldZ);
                if (!bio && !fog && !wet) {
                   return;
                }
@@ -164,7 +184,7 @@ public final class WorldFx {
                RenderTarget main = mc.gameRenderer.mainRenderTarget();
                worldDepth = copyDepth(worldDepth, "specter-fx-world-depth", main);
                GpuTextureView depth = worldDepth.getDepthTextureView();
-               if (wet) {
+               if (wet) try {
                   // First, so sea fog and glowing water still lie over the wet ground. The map corner moves with the
                   // camera every frame, so its uniforms are written now that the map is up to date.
                   params.wetMapX = WetMap.cornerX(params.worldX);
@@ -174,28 +194,34 @@ public final class WorldFx {
                   upload();
                   copyFrame(main);
                   draw("Specter wet ground", WET, main.getColorTextureView(), frameCopyView, depth, WetMap.view());
+               } catch (LinkageError | RuntimeException e) {
+                  WET_GUARD.fail(e);
                }
 
-               if (bio) {
+               if (bio) try {
                   draw("Specter bioluminescence", BIO, main.getColorTextureView(), noiseView, solidDepth.getDepthTextureView(), depth);
+               } catch (LinkageError | RuntimeException e) {
+                  BIO_GUARD.fail(e);
                }
 
-               if (fog) {
+               if (fog) try {
                   draw("Specter marine layer", MARINE, main.getColorTextureView(), noiseView, depth, null);
+               } catch (LinkageError | RuntimeException e) {
+                  FOG_GUARD.fail(e);
                }
             } catch (LinkageError | RuntimeException var8) {
-               fail(var8);
+               SETUP.fail(var8);
             }
          }
       }
    }
 
    public static void afterHand() {
-      if (!failed && ColorGrading.on()) {
+      if (GRADE_GUARD.ok() && SETUP.ok() && ColorGrading.on()) {
          Minecraft mc = Minecraft.getInstance();
          if (mc.level != null) {
             try {
-               if (shaderPack()) {
+               if (FxGuard.shaderPackBlocks("Specter colour grading", shaderPack())) {
                   return;
                }
 
@@ -211,15 +237,10 @@ public final class WorldFx {
                copyFrame(main);
                draw("Specter color grading", GRADE, main.getColorTextureView(), frameCopyView, null, null);
             } catch (LinkageError | RuntimeException var2) {
-               fail(var2);
+               GRADE_GUARD.fail(var2);
             }
          }
       }
-   }
-
-   private static void fail(Throwable e) {
-      failed = true;
-      LOG.error("Specter's world effects stopped after an error; they are off until restart.", e);
    }
 
    private static boolean prepare(Minecraft mc, Matrix4f projection, Matrix4f view, float tickProgress) {

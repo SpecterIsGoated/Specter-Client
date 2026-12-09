@@ -27,6 +27,7 @@ public class BoatFly extends Module implements MoveHooks.Adjuster {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgControl = this.settings.createGroup("Control");
    private final SettingGroup sgSafety = this.settings.createGroup("Safety");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Double> horizontalSpeed = this.sgGeneral
       .add(
          new DoubleSetting.Builder()
@@ -51,7 +52,7 @@ public class BoatFly extends Module implements MoveHooks.Adjuster {
             .decimalPlaces(1)
             .build()
       );
-   private final Setting<Double> fallSpeed = this.sgGeneral
+   private final Setting<Double> fallSpeed = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("fall-speed")
@@ -62,7 +63,7 @@ public class BoatFly extends Module implements MoveHooks.Adjuster {
             .decimalPlaces(2)
             .build()
       );
-   private final Setting<Double> acceleration = this.sgGeneral
+   private final Setting<Double> acceleration = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("acceleration")
@@ -101,7 +102,7 @@ public class BoatFly extends Module implements MoveHooks.Adjuster {
             .defaultValue(Keybind.none())
             .build()
       );
-   private final Setting<Boolean> otherVehicles = this.sgControl
+   private final Setting<Boolean> otherVehicles = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("other-vehicles")
@@ -127,7 +128,7 @@ public class BoatFly extends Module implements MoveHooks.Adjuster {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> antiKickInterval = this.sgSafety
+   private final Setting<Integer> antiKickInterval = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("anti-kick-interval")
@@ -138,7 +139,7 @@ public class BoatFly extends Module implements MoveHooks.Adjuster {
             .visible(this.antiKick::get)
             .build()
       );
-   private final Setting<Double> antiKickAmount = this.sgSafety
+   private final Setting<Double> antiKickAmount = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("anti-kick-amount")

@@ -104,7 +104,7 @@ public final class SettingsApp extends PhoneApplication {
       float x = 10, w = c.width - 20;
       Object[][] rows = {
          {Glyph.SUN, "Display", "Theme and wallpaper", Page.DISPLAY, 0xFF6366F1},
-         {Glyph.USER, "Holding", "Size, position, chat key", Page.HOLDING, 0xFF0EA5E9},
+         {Glyph.USER, "Holding", "Size, position, open key", Page.HOLDING, 0xFF0EA5E9},
          {Glyph.BELL, "Notifications", "Banners, sounds, per app", Page.NOTIFICATIONS, 0xFFF43F5E},
          {Glyph.GRID, "Apps", PhoneOS.get().registry().all().size() + " installed", Page.APPS, 0xFF10B981},
          {Glyph.INFO, "About", "Donut Phone", Page.ABOUT, 0xFF8B5CF6}
@@ -227,12 +227,10 @@ public final class SettingsApp extends PhoneApplication {
       c.textMid("Show my arm", x + 10, y + 15, PhoneTheme.BODY, t.text());
       ui.toggle("arm", x + w - 36, y + 7.5F, m.showArm(), v -> m.showArmSetting().set(v));
       ui.divider(x + 10, y + 31, w - 10);
-      c.textMid("Open with chat key", x + 10, y + 46, PhoneTheme.BODY, t.text());
-      ui.toggle("chatkey", x + w - 36, y + 38.5F, m.opensWithChatKey(), v -> m.chatKeySetting().set(v));
+      c.textMid("Open key", x + 10, y + 46, PhoneTheme.BODY, t.text());
+      c.textRight(m.openKeyName(), x + w - 10, y + 46, PhoneTheme.BODY, t.textDim());
       y += 70;
-      c.paragraph(m.opensWithChatKey()
-         ? "Press your chat key for the phone. Press it again (while not typing) for regular chat. / still opens chat."
-         : "The chat key opens chat as normal. Set an open key for the phone in the Donut Phone module.", x + 4, y, w - 8, PhoneTheme.CAPTION, t.textDim(), 4);
+      c.paragraph("Press " + m.openKeyName() + " to take the phone out and again to put it away (not while you type). T and / open chat as normal. Change the key in the Donut Phone module.", x + 4, y, w - 8, PhoneTheme.CAPTION, t.textDim(), 4);
       this.lastHeight = y + 40 - (PhoneCanvas.SAFE_TOP + 36);
    }
 

@@ -15,8 +15,47 @@ import org.joml.Matrix3x2fStack;
 final class SmoothShapes {
    private static final int FILL = 0;
    private static final int MASK = -1;
+   /** Glyph tiles use kind GLYPH - ordinal. */
+   private static final int GLYPH = -100;
    private static final int WHITE = 4;
    private static final Map<SmoothShapes.Key, SmoothShapes.Tile> tiles = new HashMap<>();
+   /** Allocation-free lookup in front of {@link #tiles}: open addressing on a packed long key. */
+   private static final int FAST_SIZE = 2048;
+   private static final long[] FAST_KEYS = new long[FAST_SIZE];
+   private static final SmoothShapes.Tile[] FAST_TILES = new SmoothShapes.Tile[FAST_SIZE];
+
+   private static long packed(int radiusQuarters, int rc, int kind) {
+      return ((long)radiusQuarters & 0x3FFFFF) << 42 | ((long)rc & 0x1FFFFF) << 21 | (long)kind & 0x1FFFFF;
+   }
+
+   private static int slot(long key) {
+      long h = key * 0x9E3779B97F4A7C15L;
+      return (int)(h >>> 53) & (FAST_SIZE - 1);
+   }
+
+   private static SmoothShapes.Tile fastGet(long key) {
+      int i = slot(key);
+      for (int n = 0; n < 8; n++) {
+         SmoothShapes.Tile t = FAST_TILES[i];
+         if (t == null) return null;
+         if (FAST_KEYS[i] == key) return t;
+         i = i + 1 & FAST_SIZE - 1;
+      }
+
+      return null;
+   }
+
+   private static void fastPut(long key, SmoothShapes.Tile tile) {
+      int i = slot(key);
+      for (int n = 0; n < 8; n++) {
+         if (FAST_TILES[i] == null || FAST_KEYS[i] == key) {
+            FAST_KEYS[i] = key;
+            FAST_TILES[i] = tile;
+            return;
+         }
+         i = i + 1 & FAST_SIZE - 1;
+      }
+   }
    private static Identifier atlasId;
    private static DynamicTexture atlas;
    private static int atlasSize = 256;
@@ -84,6 +123,77 @@ final class SmoothShapes {
             sp.end(ctx);
          }
       }
+   }
+
+   /** A rounded box with a left-to-right gradient. */
+   static void fillH(GuiGraphicsExtractor ctx, float left, float top, float right, float bottom, float radius, int corners, int leftColor, int rightColor) {
+      if (leftColor == rightColor) {
+         fill(ctx, left, top, right, bottom, radius, corners, leftColor, leftColor);
+         return;
+      }
+      SmoothShapes.Space sp = SmoothShapes.Space.of(ctx, left, top, right, bottom, radius);
+      if (sp == null) return;
+      int w = sp.width();
+      int h = sp.height();
+      float r = Math.min(sp.r, Math.min(w, h) / 2.0F);
+      int rc = Math.min((int)Math.ceil(r), Math.min(w, h) / 2);
+      SmoothShapes.Tile tile = rc > 0 ? tile(r, rc, 0) : null;
+      sp.begin(ctx);
+      QuadBatch b = batch(ctx);
+      if (b == null) {
+         sp.end(ctx);
+         return;
+      }
+      float px = 2.0F / atlasSize;
+      if (tile == null) {
+         b.texturedH(sp.left, sp.top, sp.right, sp.bottom, px, px, px, px, leftColor, rightColor);
+      } else {
+         int cl = row(leftColor, rightColor, rc, w);
+         int cr = row(leftColor, rightColor, w - rc - 1, w);
+         float s = atlasSize;
+         for (int i = 0; i < 4; i++) {
+            int which = 1 << i;
+            int x = (i & 1) == 0 ? sp.left : sp.right - rc;
+            int y = (i >> 1) == 0 ? sp.top : sp.bottom - rc;
+            int u = (i & 1) * rc, v = (i >> 1) * rc;
+            int c0 = (i & 1) == 0 ? leftColor : cr;
+            int c1 = (i & 1) == 0 ? cl : rightColor;
+            if ((corners & which) == 0) {
+               b.texturedH(x, y, x + rc, y + rc, px, px, px, px, c0, c1);
+            } else {
+               b.texturedH(x, y, x + rc, y + rc, (tile.u() + u) / s, (tile.v() + v) / s, (tile.u() + u + rc) / s, (tile.v() + v + rc) / s, c0, c1);
+            }
+         }
+         if (h > 2 * rc) {
+            b.texturedH(sp.left, sp.top + rc, sp.left + rc, sp.bottom - rc, px, px, px, px, leftColor, cl);
+            b.texturedH(sp.right - rc, sp.top + rc, sp.right, sp.bottom - rc, px, px, px, px, cr, rightColor);
+         }
+         if (w > 2 * rc) {
+            b.texturedH(sp.left + rc, sp.top, sp.right - rc, sp.bottom, px, px, px, px, cl, cr);
+         }
+      }
+      b.submit(ctx);
+      sp.end(ctx);
+   }
+
+   /** A procedural icon, {@code size} gui px square with its top-left at x, y. */
+   static void glyph(GuiGraphicsExtractor ctx, Glyph glyph, float x, float y, float size, int color) {
+      SmoothShapes.Space sp = SmoothShapes.Space.of(ctx, x, y, x + size, y + size, 0.0F);
+      if (sp == null) return;
+      int px = Math.max(4, Math.min(sp.width(), sp.height()));
+      int rc = (px + 1) / 2;
+      SmoothShapes.Tile tile = tile(px / 4.0F, rc, GLYPH - glyph.ordinal());
+      sp.begin(ctx);
+      QuadBatch b = batch(ctx);
+      if (b == null) {
+         sp.end(ctx);
+         return;
+      }
+      float s = atlasSize;
+      int side = 2 * rc;
+      b.textured(sp.left, sp.top, sp.left + side, sp.top + side, tile.u() / s, tile.v() / s, (tile.u() + side) / s, (tile.v() + side) / s, color, color);
+      b.submit(ctx);
+      sp.end(ctx);
    }
 
    static void ring(GuiGraphicsExtractor ctx, float left, float top, float right, float bottom, float radius, int inset, int thickness, int topColor, int bottomColor) {
@@ -202,6 +312,7 @@ final class SmoothShapes {
       atlasId = Identifier.fromNamespaceAndPath("specter-client", "smooth_shapes_" + nextId++);
       SpecterCore.mc.getTextureManager().register(atlasId, atlas);
       tiles.clear();
+      java.util.Arrays.fill(FAST_TILES, null);
       penX = 5;
       penY = 0;
       shelf = 4;
@@ -215,7 +326,10 @@ final class SmoothShapes {
 
    private static SmoothShapes.Tile tile(float r, int rc, int kind) {
       ensureAtlas();
-      SmoothShapes.Key key = new SmoothShapes.Key(Math.round(r * 4.0F), rc, kind);
+      int quarters = Math.round(r * 4.0F);
+      SmoothShapes.Tile fast = fastGet(packed(quarters, rc, kind));
+      if (fast != null) return fast;
+      SmoothShapes.Key key = new SmoothShapes.Key(quarters, rc, kind);
       SmoothShapes.Tile tile = tiles.get(key);
       if (tile != null) {
          return tile;
@@ -275,8 +389,13 @@ final class SmoothShapes {
       }
 
       SmoothShapes.Tile tile = new SmoothShapes.Tile(penX, penY, key.rc(), key.kind());
-      draw(atlas.getPixels(), tile, key.radiusQuarters() / 4.0F);
+      if (key.kind() <= GLYPH) {
+         drawGlyph(atlas.getPixels(), tile, Glyph.values()[GLYPH - key.kind()], key.radiusQuarters());
+      } else {
+         draw(atlas.getPixels(), tile, key.radiusQuarters() / 4.0F);
+      }
       tiles.put(key, tile);
+      fastPut(packed(key.radiusQuarters(), key.rc(), key.kind()), tile);
       penX += size + 1;
       shelf = Math.max(shelf, size);
       return tile;
@@ -298,6 +417,18 @@ final class SmoothShapes {
                int alpha = Math.round(Math.clamp(c, 0.0F, 1.0F) * 255.0F);
                image.setPixel(tile.u() + x, tile.v() + y, alpha << 24 | 16777215);
             }
+         }
+      }
+   }
+
+   private static void drawGlyph(NativeImage image, SmoothShapes.Tile tile, Glyph glyph, int px) {
+      int size = 2 * tile.rc();
+      for (int y = 0; y < size; y++) {
+         for (int x = 0; x < size; x++) {
+            if (tile.u() + x >= image.getWidth() || tile.v() + y >= image.getHeight()) continue;
+            float d = glyph.distance((x + 0.5F) / px, (y + 0.5F) / px) * px;
+            int alpha = Math.round(Math.clamp(0.5F - d, 0.0F, 1.0F) * 255.0F);
+            image.setPixel(tile.u() + x, tile.v() + y, alpha << 24 | 16777215);
          }
       }
    }
@@ -326,7 +457,7 @@ final class SmoothShapes {
    private record Key(int radiusQuarters, int rc, int kind) {
    }
 
-   private static final class Space {
+   static final class Space {
       int left;
       int top;
       int right;

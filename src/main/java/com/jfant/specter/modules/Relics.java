@@ -53,11 +53,13 @@ public class Relics extends Module {
    private static final int MAX = 24;
    private static final int[] CHIP_COLORS = new int[]{0xFF1E8E3E, 0xFFC62828, 0xFF1F1F1F, 0xFF1565C0, 0xFF6A1B9A, 0xFFEF8F00};
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Shape");
+   private final SettingGroup sgMotion = this.settings.createGroup("Motion");
+   private final SettingGroup sgFx = this.settings.createGroup("Effects");
    private final SettingGroup sgColors = this.settings.createGroup("Colours");
    private final Setting<Style> style = this.sgGeneral
       .add(new EnumSetting.Builder<Style>().name("style").description("What floats around you.").defaultValue(Style.PlayingCards).build());
-   private final Setting<Preset> preset = this.sgGeneral
+   private final Setting<Preset> preset = this.sgMotion
       .add(
          new EnumSetting.Builder<Preset>()
             .name("animation")
@@ -69,13 +71,13 @@ public class Relics extends Module {
       .add(new IntSetting.Builder().name("count").description("How many relics.").defaultValue(6).range(1, MAX).sliderRange(1, MAX).build());
    private final Setting<Double> size = this.sgGeneral
       .add(new DoubleSetting.Builder().name("size").description("Relic size.").defaultValue(1.0).range(0.4, 2.5).sliderRange(0.4, 2.0).build());
-   private final Setting<Double> speed = this.sgGeneral
+   private final Setting<Double> speed = this.sgMotion
       .add(new DoubleSetting.Builder().name("speed").description("How fast they move around you.").defaultValue(1.0).range(0.1, 3.0).sliderRange(0.1, 3.0).build());
    private final Setting<Double> spread = this.sgGeneral
       .add(new DoubleSetting.Builder().name("spread").description("How far from you they float, in blocks.").defaultValue(1.25).range(0.6, 4.0).sliderRange(0.6, 3.0).build());
-   private final Setting<Double> glow = this.sgGeneral
+   private final Setting<Double> glow = this.sgFx
       .add(new DoubleSetting.Builder().name("glow").description("Outer glow strength. 0 turns the glow off.").defaultValue(1.0).range(0.0, 2.5).sliderRange(0.0, 2.0).build());
-   private final Setting<Integer> particles = this.sgGeneral
+   private final Setting<Integer> particles = this.sgFx
       .add(
          new IntSetting.Builder()
             .name("particles")
@@ -85,7 +87,7 @@ public class Relics extends Module {
             .sliderRange(0, 10)
             .build()
       );
-   private final Setting<Boolean> firstPerson = this.sgGeneral
+   private final Setting<Boolean> firstPerson = this.sgFx
       .add(new BoolSetting.Builder().name("first-person").description("Also show them in first person (ones right in front of the camera are skipped).").defaultValue(true).build());
    private final Setting<Boolean> customColors = this.sgColors
       .add(new BoolSetting.Builder().name("custom-colours").description("Use your own colours instead of the style's.").defaultValue(false).build());

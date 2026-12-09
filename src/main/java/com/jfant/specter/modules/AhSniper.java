@@ -27,7 +27,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 public class AhSniper extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Target");
+   private final SettingGroup sgBuy = this.settings.createGroup("Buying");
    private final SettingGroup sgSell = this.settings.createGroup("Resell");
    private final Setting<AhSniper.Target> target = this.sgGeneral
       .add(
@@ -45,7 +46,7 @@ public class AhSniper extends Module {
             .visible(() -> this.target.get() == AhSniper.Target.Other)
             .build()
       );
-   private final Setting<String> maxPrice = this.sgGeneral
+   private final Setting<String> maxPrice = this.sgBuy
       .add(
          new StringSetting.Builder()
             .name("buy-below")
@@ -53,7 +54,7 @@ public class AhSniper extends Module {
             .defaultValue("")
             .build()
       );
-   private final Setting<String> maxTotalSpend = this.sgGeneral
+   private final Setting<String> maxTotalSpend = this.sgBuy
       .add(
          new StringSetting.Builder()
             .name("max-total-spend")
@@ -63,7 +64,7 @@ public class AhSniper extends Module {
             .defaultValue("")
             .build()
       );
-   private final Setting<Boolean> onlyWithConfirm = this.sgGeneral
+   private final Setting<Boolean> onlyWithConfirm = this.sgBuy
       .add(
          new BoolSetting.Builder()
             .name("only-buy-with-confirm")
@@ -101,7 +102,7 @@ public class AhSniper extends Module {
             .sliderRange(0.0, 48.0)
             .build()
       );
-   private final Setting<Integer> refresh = this.sgGeneral
+   private final Setting<Integer> refresh = this.sgBuy
       .add(
          new IntSetting.Builder()
             .name("refresh-ms")
@@ -113,7 +114,7 @@ public class AhSniper extends Module {
             .sliderRange(100, 2000)
             .build()
       );
-   private final Setting<Integer> maxBuys = this.sgGeneral
+   private final Setting<Integer> maxBuys = this.sgBuy
       .add(
          new IntSetting.Builder()
             .name("stop-after")

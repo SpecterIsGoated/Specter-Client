@@ -29,6 +29,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
    private static NoClip instance;
    private final SettingGroup sgEntities = this.settings.createGroup("Entities");
    private final SettingGroup sgVehicle = this.settings.createGroup("Vehicle Phase");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> entityCollision = this.sgEntities
       .add(
          new BoolSetting.Builder()
@@ -37,13 +38,13 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> boats = this.sgEntities
+   private final Setting<Boolean> boats = this.sgAdvanced
       .add(new BoolSetting.Builder().name("boats").description("Pass through boats and rafts.").defaultValue(true).visible(this.entityCollision::get).build());
-   private final Setting<Boolean> minecarts = this.sgEntities
+   private final Setting<Boolean> minecarts = this.sgAdvanced
       .add(new BoolSetting.Builder().name("minecarts").description("Pass through minecarts.").defaultValue(true).visible(this.entityCollision::get).build());
-   private final Setting<Boolean> shulkers = this.sgEntities
+   private final Setting<Boolean> shulkers = this.sgAdvanced
       .add(new BoolSetting.Builder().name("shulkers").description("Pass through shulkers.").defaultValue(true).visible(this.entityCollision::get).build());
-   private final Setting<Boolean> others = this.sgEntities
+   private final Setting<Boolean> others = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("other-solid-entities")
@@ -98,7 +99,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(this.vehiclePhase::get)
             .build()
       );
-   private final Setting<Double> idleFall = this.sgVehicle
+   private final Setting<Double> idleFall = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("fall-speed")
@@ -110,7 +111,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(this.vehiclePhase::get)
             .build()
       );
-   private final Setting<Boolean> lockYaw = this.sgVehicle
+   private final Setting<Boolean> lockYaw = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("lock-yaw")
@@ -123,7 +124,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
       );
    private final Setting<Boolean> upWithJump = this.sgVehicle
       .add(new BoolSetting.Builder().name("up-with-jump").description("The jump key goes up.").defaultValue(true).visible(this.vehiclePhase::get).build());
-   private final Setting<Keybind> upKey = this.sgVehicle
+   private final Setting<Keybind> upKey = this.sgAdvanced
       .add(
          new KeybindSetting.Builder()
             .name("up-key")
@@ -141,7 +142,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(this.vehiclePhase::get)
             .build()
       );
-   private final Setting<Keybind> downKey = this.sgVehicle
+   private final Setting<Keybind> downKey = this.sgAdvanced
       .add(
          new KeybindSetting.Builder()
             .name("down-key")
@@ -150,7 +151,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(this.vehiclePhase::get)
             .build()
       );
-   private final Setting<Boolean> cancelCorrections = this.sgVehicle
+   private final Setting<Boolean> cancelCorrections = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("cancel-server-corrections")
@@ -161,7 +162,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(this.vehiclePhase::get)
             .build()
       );
-   private final Setting<Boolean> antiKick = this.sgVehicle
+   private final Setting<Boolean> antiKick = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("anti-kick")
@@ -170,7 +171,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(this.vehiclePhase::get)
             .build()
       );
-   private final Setting<Integer> antiKickInterval = this.sgVehicle
+   private final Setting<Integer> antiKickInterval = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("anti-kick-interval")
@@ -181,7 +182,7 @@ public class NoClip extends Module implements MoveHooks.Adjuster {
             .visible(() -> this.vehiclePhase.get() && this.antiKick.get())
             .build()
       );
-   private final Setting<Double> antiKickAmount = this.sgVehicle
+   private final Setting<Double> antiKickAmount = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("anti-kick-amount")

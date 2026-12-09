@@ -82,7 +82,7 @@ public final class SusMapScreen extends Screen {
 
    @Override
    public void extractBackground(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float deltaTicks) {
-      ctx.fill(0, 0, this.width, this.height, 0xB8100818);
+      ctx.fill(0, 0, this.width, this.height, com.jfant.specter.gui.theme.Pal.a(com.jfant.specter.gui.theme.Pal.backdrop | 0xFF000000, 0xB8));
    }
 
    private int mapLeft() {
@@ -131,7 +131,7 @@ public final class SusMapScreen extends Screen {
       this.rows = this.module.sorted().stream().filter(this::listed).toList();
       int l = this.mapLeft(), t = this.mapTop(), r = this.mapRight(), b = this.mapBottom();
       PurpleCard.fillRounded(ctx, l - 1, t - 1, r + 1, b + 1, 4, 15, PurpleCard.INSET_EDGE, PurpleCard.INSET_EDGE);
-      PurpleCard.fillRounded(ctx, l, t, r, b, 3, 15, 0xF0120A1C, 0xF0120A1C);
+      PurpleCard.fillRounded(ctx, l, t, r, b, 3, 15, com.jfant.specter.gui.theme.Pal.a(com.jfant.specter.gui.theme.Pal.surface, 0xF0), com.jfant.specter.gui.theme.Pal.a(com.jfant.specter.gui.theme.Pal.surface, 0xF0));
       ctx.enableScissor(l, t, r, b);
       this.drawGrid(ctx, l, t, r, b);
       if (!this.nether()) this.drawGoliaths(ctx);
@@ -235,7 +235,7 @@ public final class SusMapScreen extends Screen {
       int px = (int)Math.round(blocks / this.scale);
       int x = l + 8, y = b - 12;
       ctx.fill(x, y, x + px, y + 2, 0xFFFFFFFF);
-      CardText.draw(ctx, SusFinds.metres((int)blocks), x, y - 10, 0xFFDDD6F0, true);
+      CardText.draw(ctx, SusFinds.metres((int)blocks), x, y - 10, com.jfant.specter.gui.theme.Pal.text, true);
    }
 
    private void tooltip(GuiGraphicsExtractor ctx, SusFind f, int mx, int my) {
@@ -281,7 +281,7 @@ public final class SusMapScreen extends Screen {
          int y = top + i * ROW;
          boolean sel = f.id == this.selected;
          boolean over = mouseX >= l + 4 && mouseX < r - 4 && mouseY >= y && mouseY < y + ROW - 2;
-         if (sel || over) PurpleCard.fillRounded(ctx, l + 4, y, r - 4, y + ROW - 2, 3, 15, sel ? 0x50FFFFFF : 0x24FFFFFF, sel ? 0x40FFFFFF : 0x18FFFFFF);
+         if (sel || over) PurpleCard.fillRounded(ctx, l + 4, y, r - 4, y + ROW - 2, 3, 15, sel ? com.jfant.specter.gui.theme.Pal.cardActive : com.jfant.specter.gui.theme.Pal.cardHover, sel ? com.jfant.specter.gui.theme.Pal.cardActive : com.jfant.specter.gui.theme.Pal.cardHover);
          ctx.fill(l + 8, y + 3, l + 11, y + ROW - 5, 0xFF000000 | f.confidence().rgb);
          CardText.draw(ctx, "#" + f.id + "  " + f.confidence().title, l + 15, y + 2, 0xFF000000 | f.confidence().rgb, true);
          String sub = f.blockX() + ", " + f.blockZ() + "  " + this.distance(f);

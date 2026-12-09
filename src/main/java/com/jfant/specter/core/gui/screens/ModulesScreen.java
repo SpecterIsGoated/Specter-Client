@@ -71,7 +71,7 @@ public class ModulesScreen extends TabScreen {
         w.spacing = 0;
 
         if (theme.categoryIcons()) {
-            w.beforeHeaderInit = wContainer -> wContainer.add(theme.item(category.icon.get())).pad(2);
+            w.beforeHeaderInit = wContainer -> wContainer.add(theme.item(category.iconSafe())).pad(2);
         }
 
         c.add(w);
@@ -240,7 +240,7 @@ public class ModulesScreen extends TabScreen {
             List<Module> moduleList = new ArrayList<>();
             for (Category category : Modules.loopCategories()) {
                 for (Module module : Modules.get().getGroup(category)) {
-                    if (!Config.get().hiddenModules.get().contains(module)) {
+                    if (!module.hiddenInGui && !Config.get().hiddenModules.get().contains(module)) {
                         moduleList.add(module);
                     }
                 }

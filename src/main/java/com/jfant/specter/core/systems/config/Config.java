@@ -22,7 +22,7 @@ import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.utils.render.color.SettingColor;
 import com.jfant.specter.festive.Season;
 import com.jfant.specter.notify.Notifications;
-import com.jfant.specter.render.Theme;
+import com.jfant.specter.render.ShapeStyle;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.nbt.CompoundTag;
@@ -39,22 +39,23 @@ public class Config extends System<Config> {
    private final SettingGroup sgModules = this.settings.createGroup("Modules");
    private final SettingGroup sgChat = this.settings.createGroup("Chat");
    private final SettingGroup sgMisc = this.settings.createGroup("Misc");
-   public final Setting<Theme> theme = this.sgVisual
+   public final Setting<ShapeStyle> shapeStyle = this.sgVisual
       .add(
-         ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("theme"))
-                  .description(
-                     "How the GUI and HUD cards look. Blocky: pixel font, pixel corners, glints and sparkles. Clean: smooth font (Plus Jakarta Sans) and smooth glass."
-                  ))
-               .defaultValue(Theme.Clean))
+         new EnumSetting.Builder<ShapeStyle>()
+            .name("shape-style")
+            .description(
+               "The shape of the GUI and HUD cards. Theme: whatever the active theme uses. Smooth: smooth font (Plus Jakarta Sans) and smooth glass. Pixel: pixel font, pixel corners, glints and sparkles. Colours come from Themes (the Themes button in the click GUI)."
+            )
+            .defaultValue(ShapeStyle.Theme)
             .build()
       );
    public final Setting<Boolean> customFont = this.sgVisual
       .add(
          new BoolSetting.Builder()
             .name("custom-font")
-            .description("Blocky theme: draws Specter's text (the GUI and the HUD cards) in Pixelify Sans. Off, in Minecraft's own font.")
+            .description("Pixel shape: draws Specter's text (the GUI and the HUD cards) in Pixelify Sans. Off, in Minecraft's own font.")
             .defaultValue(true)
-            .visible(() -> this.theme.get() == Theme.Blocky)
+            .visible(() -> !ShapeStyle.smooth())
             .build()
       );
    public final Setting<FontFace> font = this.sgVisual
@@ -425,8 +426,50 @@ public class Config extends System<Config> {
       Notifications.configure(this.notifications.get(), this.moduleNotifications.get(), this.notificationCorner.get(), this.notificationSeconds.get());
    }
 
+   public final Setting<Boolean> previewThemesOnHover = this.sgVisual
+      .add(
+         new BoolSetting.Builder()
+            .name("preview-themes-on-hover")
+            .description("On the Themes screen, the whole GUI shows a theme while the mouse rests on it.")
+            .defaultValue(true)
+            .build()
+      );
+
+   public enum GuiLayout {
+      Window,
+      Panels
+   }
+
+   public final Setting<GuiLayout> guiLayout = this.sgVisual
+      .add(
+         new EnumSetting.Builder<GuiLayout>()
+            .name("click-gui-layout")
+            .description("Panels: a drop-down panel per category (the classic Specter look). Window: one window with categories on the left and module cards.")
+            .defaultValue(GuiLayout.Panels)
+            .build()
+      );
+
+   public final Setting<Integer> guiSize = this.sgVisual
+      .add(
+         new IntSetting.Builder()
+            .name("gui-size")
+            .description("Size of the click GUI in percent. It still shrinks to fit small windows.")
+            .defaultValue(100)
+            .range(80, 125)
+            .sliderRange(80, 125)
+            .build()
+      );
+
    public Config() {
       super("config");
+      // The Window layout was the default in early overhaul test builds; the owner chose Panels (drop-downs), so the
+      // old saved "gui-layout" is dropped and everyone starts on Panels (Window stays selectable in Client settings).
+      this.settings.removed("gui-layout");
+      // "theme" (Blocky / Clean) became "shape-style"; colours moved to Themes
+      this.settings.legacy("theme", tag -> {
+         String old = tag.getStringOr("value", "");
+         this.shapeStyle.set(old.equalsIgnoreCase("Blocky") ? ShapeStyle.Pixel : ShapeStyle.Theme);
+      });
    }
 
    public static Config get() {

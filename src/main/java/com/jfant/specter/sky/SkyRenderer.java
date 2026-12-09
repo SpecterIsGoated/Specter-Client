@@ -1,5 +1,6 @@
 package com.jfant.specter.sky;
 
+import com.jfant.specter.fx.FxGuard;
 import com.jfant.specter.core.MixinPlugin;
 import com.jfant.specter.core.utils.render.RenderUtils;
 import com.jfant.specter.mixin.ClientWorldInvoker;
@@ -122,7 +123,9 @@ public final class SkyRenderer {
    private static TextureTarget depthCopy;
    private static boolean afterSolidPending;
    private static long gatheredAt;
-   private static boolean failed;
+   // Sky and clouds fail separately, and both retry after a pause (see FxGuard) instead of staying off until restart.
+   private static final FxGuard SKY_GUARD = new FxGuard("sky", LOG);
+   private static final FxGuard CLOUD_GUARD = new FxGuard("clouds", LOG);
 
    private SkyRenderer() {
    }
@@ -132,18 +135,18 @@ public final class SkyRenderer {
    }
 
    public static boolean replacesSunsetGlow() {
-      return !failed && Atmosphere.drawsSky() && !safeShaderPack();
+      return SKY_GUARD.ok() && Atmosphere.drawsSky() && !safeShaderPack();
    }
 
    public static boolean replacesStars() {
-      return !failed && NebulaNight.drawsStars() && !safeShaderPack();
+      return SKY_GUARD.ok() && NebulaNight.drawsStars() && !safeShaderPack();
    }
 
    private static boolean safeShaderPack() {
       try {
          return shaderPack();
       } catch (LinkageError | RuntimeException var1) {
-         fail(var1);
+         SKY_GUARD.fail(var1);
          return true;
       }
    }
@@ -164,13 +167,13 @@ public final class SkyRenderer {
       afterSolidPending = false;
       boolean atmosphere = Atmosphere.drawsSky() || Atmosphere.drawsClouds();
       boolean nebulaOn = NebulaNight.on();
-      if (!failed && (atmosphere || nebulaOn)) {
+      if (SKY_GUARD.ok() && (atmosphere || nebulaOn)) {
          Minecraft mc = Minecraft.getInstance();
          ClientLevel world = mc.level;
          Camera camera = mc.gameRenderer.mainCamera();
          if (world != null && camera != null) {
             try {
-               if (shaderPack()) {
+               if (FxGuard.shaderPackBlocks("Specter sky and clouds", shaderPack())) {
                   return;
                }
 
@@ -190,14 +193,15 @@ public final class SkyRenderer {
                skyPrepared = skyWanted;
                afterSolidPending = afterWanted;
             } catch (LinkageError | RuntimeException var9) {
-               fail(var9);
+               SKY_GUARD.fail(var9);
+               afterSolidPending = false;
             }
          }
       }
    }
 
    public static void drawSky(RenderPass pass) {
-      if (skyPrepared && !failed) {
+      if (skyPrepared && SKY_GUARD.ok()) {
          skyPrepared = false;
 
          try {
@@ -205,7 +209,7 @@ public final class SkyRenderer {
             bind(pass, SKY, true, false);
             pass.popDebugGroup();
          } catch (LinkageError | RuntimeException e) {
-            fail(e);
+            SKY_GUARD.fail(e);
          }
       }
    }
@@ -213,7 +217,7 @@ public final class SkyRenderer {
    public static void afterSolidTerrain() {
       if (afterSolidPending) {
          afterSolidPending = false;
-         if (!failed) {
+         if (CLOUD_GUARD.ok()) {
             Minecraft mc = Minecraft.getInstance();
 
             try {
@@ -225,7 +229,7 @@ public final class SkyRenderer {
 
                draw("Specter clouds", CLOUDS, main.getColorTextureView(), main.getDepthTextureView(), false, false);
             } catch (LinkageError | RuntimeException var2) {
-               fail(var2);
+               CLOUD_GUARD.fail(var2);
             }
          }
       }
@@ -268,10 +272,20 @@ public final class SkyRenderer {
       depthCopy = GpuKit.copyDepth(depthCopy, "specter-sky-depth", main);
    }
 
-   private static void fail(Throwable e) {
-      failed = true;
-      afterSolidPending = false;
-      LOG.error("Specter sky stopped drawing after an error; vanilla's sky is back until restart.", e);
+   /** Why the sky or clouds are not drawing right now, or an empty string. For the module settings to show. */
+   public static String status() {
+      String s = SKY_GUARD.status();
+      if (s.isEmpty()) s = CLOUD_GUARD.status();
+      if (s.isEmpty()) {
+         try {
+            if ((Atmosphere.drawsSky() || Atmosphere.drawsClouds() || NebulaNight.on()) && shaderPack()) {
+               return "Off: a shader pack (Iris) is active and replaces the sky.";
+            }
+         } catch (LinkageError | RuntimeException e) {
+            // Iris API not usable: nothing to report
+         }
+      }
+      return s;
    }
 
    private static void gather(Minecraft mc, ClientLevel world, Camera camera, float tickProgress) {

@@ -39,28 +39,54 @@ public final class WetMap {
    private WetMap() {
    }
 
-   /** Rebuilds the map if it is stale or the camera has wandered. False if there is nothing usable. */
+   // Incremental rebuild: the 16k-column scan used to run in one frame (a visible hitch every second). It now
+   // fills the staging image ROWS_PER_FRAME rows at a time and uploads when the last row is done; until then the
+   // previous texture keeps being used.
+   private static final int ROWS_PER_FRAME = 16;
+   private static boolean building;
+   private static int buildRow;
+   private static int buildX0;
+   private static int buildZ0;
+   private static ClientLevel buildLevel;
+
+   /** Advances (or starts) the rebuild if the map is stale or the camera has wandered. False if there is nothing usable. */
    static boolean update(ClientLevel level, double camX, double camZ) {
       int cx = (int)Math.floor(camX);
       int cz = (int)Math.floor(camZ);
       long now = System.currentTimeMillis();
-      boolean moved = Math.abs(cx - (originX + SIZE / 2)) > 16 || Math.abs(cz - (originZ + SIZE / 2)) > 16;
-      if (!valid || moved || level != builtFor || now - builtAt >= REBUILD_MS) {
-         build(level, cx - SIZE / 2, cz - SIZE / 2);
-         builtAt = now;
-         builtFor = level;
+
+      if (building && buildLevel != level) building = false; // world changed mid-build: start over
+      if (!building) {
+         boolean moved = Math.abs(cx - (originX + SIZE / 2)) > 16 || Math.abs(cz - (originZ + SIZE / 2)) > 16;
+         if (!valid || moved || level != builtFor || now - builtAt >= REBUILD_MS) {
+            if (level != builtFor) valid = false; // never show another world's rain map
+            building = true;
+            buildRow = 0;
+            buildX0 = cx - SIZE / 2;
+            buildZ0 = cz - SIZE / 2;
+            buildLevel = level;
+            if (image == null) image = new NativeImage(SIZE, SIZE, false);
+         }
+      }
+
+      if (building) {
+         int end = Math.min(SIZE, buildRow + ROWS_PER_FRAME);
+         buildRows(level, buildX0, buildZ0, buildRow, end);
+         buildRow = end;
+         if (end >= SIZE) {
+            publish(buildX0, buildZ0);
+            building = false;
+            builtAt = now;
+            builtFor = level;
+         }
       }
 
       return valid;
    }
 
-   private static void build(ClientLevel level, int x0, int z0) {
-      if (image == null) {
-         image = new NativeImage(SIZE, SIZE, false);
-      }
-
+   private static void buildRows(ClientLevel level, int x0, int z0, int rowFrom, int rowTo) {
       int seaLevel = level.getSeaLevel();
-      for (int dz = 0; dz < SIZE; dz++) {
+      for (int dz = rowFrom; dz < rowTo; dz++) {
          for (int dx = 0; dx < SIZE; dx++) {
             int x = x0 + dx;
             int z = z0 + dz;
@@ -81,7 +107,9 @@ public final class WetMap {
             image.setPixel(dx, dz, encode(top, kind));
          }
       }
+   }
 
+   private static void publish(int x0, int z0) {
       ensureTexture();
       RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image);
       originX = x0;
@@ -137,6 +165,8 @@ public final class WetMap {
       texture = null;
       image = null;
       valid = false;
+      building = false;
       builtFor = null;
+      buildLevel = null;
    }
 }

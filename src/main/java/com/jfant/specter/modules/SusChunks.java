@@ -74,7 +74,8 @@ public class SusChunks extends Module {
    private static final int MAX_SOURCES = 5000;
    private static final int MAX_RENDER = 4096;
    private final ScoreStore store = new ScoreStore();
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private static final double SCORE_PER_CERTAINTY = 10.0;
    private final Setting<Double> certainty = this.sgGeneral
       .add(
@@ -91,13 +92,30 @@ public class SusChunks extends Module {
             .onChanged(v -> this.store.markDirty())
             .build()
       );
-   private final Setting<Boolean> triangulation = this.sgGeneral
+   private final Setting<Boolean> triangulation = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("triangulation")
             .description("Use finds to narrow down where the base is, from the server's simulation distance. Off just marks the flagged chunks themselves.")
             .defaultValue(true)
             .onChanged(v -> this.store.markDirty())
+            .build()
+      );
+   private final Setting<Boolean> signalHealth = this.sgAdvanced
+      .add(
+         new BoolSetting.Builder()
+            .name("signal-health")
+            .description("Click to list in chat how often each indicator has fired this session and when it last did, so you can see which ones work on this server. Switches itself back off.")
+            .defaultValue(false)
+            .onChanged(v -> {
+               if (v) {
+                  this.mc.execute(() -> {
+                     this.info("Signal health (this session):");
+                     for (String line : this.store.signalHealth()) this.info("  %s", new Object[]{line});
+                     this.signalHealth.set(false);
+                  });
+               }
+            })
             .build()
       );
    private final Setting<SusChunks.Locate> locate = this.sgGeneral
@@ -111,10 +129,10 @@ public class SusChunks extends Module {
                .onChanged(v -> this.store.markDirty()))
             .build()
       );
-   private final Setting<Integer> locateSensitivity = this.sgGeneral
+   private final Setting<Integer> locateSensitivity = this.sgAdvanced
       .add(
          new IntSetting.Builder()
-            .name("locate-sensitivity")
+            .name("peak-sensitivity")
             .description(
                "How much growth a spot needs before it is drawn, counted in fully grown amethyst clusters (12 glowing cells make one, other finds count by their weight). Lower shows more spots."
             )
@@ -130,11 +148,11 @@ public class SusChunks extends Module {
          new IntSetting.Builder()
             .name("sim-distance")
             .description(
-               "The server's simulation distance, in chunks. Things only grow near a player, so every find narrows down where the base can be. 0 turns that off and just marks the chunks themselves."
+               "The server's simulation distance, in chunks. Things only grow near a player, so every find narrows down where the base can be. 0 turns that off and just marks the chunks themselves. -1 follows what the server announced when you joined (4 if it never did, or if it announced more than 12: DonutSMP announces 24 but ticks 4)."
             )
             .defaultValue(4)
-            .min(0)
-            .sliderRange(0, 32)
+            .min(-1)
+            .sliderRange(-1, 32)
             .visible(this.triangulation::get)
             .onChanged(v -> this.store.markDirty())
             .build()
@@ -166,7 +184,7 @@ public class SusChunks extends Module {
             })
             .build()
       );
-   private final Setting<Integer> shaftDistance = this.sgGeneral
+   private final Setting<Integer> shaftDistance = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("shaft-distance")
@@ -178,7 +196,7 @@ public class SusChunks extends Module {
             .onChanged(v -> this.store.markDirty())
             .build()
       );
-   private final Setting<Integer> shaftSensitivity = this.sgGeneral
+   private final Setting<Integer> shaftSensitivity = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("shaft-sensitivity")
@@ -194,7 +212,15 @@ public class SusChunks extends Module {
       );
    private final Setting<SettingColor> color = this.sgGeneral
       .add(new ColorSetting.Builder().name("color").description("The chunk overlay color.").defaultValue(new SettingColor(230, 20, 20, 60)).build());
-   private final Setting<Integer> fixedY = this.sgGeneral
+   private final Setting<SusFinds.EngineDraw> draw = this.sgGeneral
+      .add(
+         new EnumSetting.Builder<SusFinds.EngineDraw>()
+            .name("draw")
+            .description("Auto draws the flagged chunks only while Sus Finds is off (Sus Finds draws the merged finds itself). Always and Never force it.")
+            .defaultValue(SusFinds.EngineDraw.Auto)
+            .build()
+      );
+   private final Setting<Integer> fixedY = this.sgAdvanced
       .add(new IntSetting.Builder().name("y").description("The height the overlay is drawn at.").defaultValue(63).sliderRange(-64, 320).build());
    private final Setting<Integer> renderDistance = this.sgGeneral
       .add(
@@ -206,7 +232,7 @@ public class SusChunks extends Module {
             .sliderRange(8, 128)
             .build()
       );
-   private final Setting<Boolean> remember = this.sgGeneral
+   private final Setting<Boolean> remember = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("remember")
@@ -214,10 +240,9 @@ public class SusChunks extends Module {
             .defaultValue(true)
             .build()
       );
-   private final SettingGroup sgIndicators = this.settings.createGroup("Indicators");
+   private final SettingGroup sgIndicators = this.settings.createGroup("Indicators", false);
    private final Setting<Boolean>[] indicatorEnabled = new Setting[Indicator.COUNT];
    private final SettingGroup sgExtras;
-   private final Setting<Boolean> followServerSim;
    private final Setting<Boolean> tracers;
    private final Setting<Integer> tracerCount;
    private ExecutorService scanner;
@@ -251,6 +276,14 @@ public class SusChunks extends Module {
       return setting == null || setting.get();
    }
 
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("locate-sensitivity", "peak-sensitivity");
+      this.settings.legacy("follow-server-sim-distance", tag -> {
+         if (tag.getBooleanOr("value", false)) this.simDistance.set(-1);
+      });
+   }
+
    public SusChunks() {
       super(
          SpecterClientAddon.BASES, "sus-chunks", "Flags chunks with player-activity growth signals: grown amethyst, crafted beehives, surface kelp and more."
@@ -269,18 +302,6 @@ public class SusChunks extends Module {
       }
 
       this.sgExtras = this.settings.createGroup("Extras");
-      this.followServerSim = this.sgExtras
-         .add(
-            new BoolSetting.Builder()
-               .name("follow-server-sim-distance")
-               .description(
-                  "Use the simulation distance the server announced when you joined, instead of the number in sim-distance. If the server never said, or announced more than 12 (DonutSMP announces 24 but ticks 4), sim-distance is used. Follows the server if it changes it."
-               )
-               .defaultValue(false)
-               .visible(this.triangulation::get)
-               .onChanged(v -> this.store.markDirty())
-               .build()
-         );
       this.tracers = this.sgExtras
          .add(
             new BoolSetting.Builder()
@@ -336,6 +357,17 @@ public class SusChunks extends Module {
       return this.discountTrialChambers.get();
    }
 
+   /** Shaft distance in chunks, shared with Sus Chunk Finder V2 (default when Sus Chunks is not loaded). */
+   public static int sharedShaftDistance() {
+      SusChunks m = com.jfant.specter.core.systems.modules.Modules.get().get(SusChunks.class);
+      return m == null ? 2 : m.shaftDistance.get();
+   }
+
+   public static int sharedShaftSensitivity() {
+      SusChunks m = com.jfant.specter.core.systems.modules.Modules.get().get(SusChunks.class);
+      return m == null ? 2 : m.shaftSensitivity.get();
+   }
+
    public boolean discountingShafts() {
       return this.shaftFilter.get();
    }
@@ -349,14 +381,13 @@ public class SusChunks extends Module {
    }
 
    public int baseRadius() {
-      if (this.followServerSim.get() && this.triangulation.get()) {
+      int configured = this.simDistance.get();
+      if (configured < 0) {
          int announced = SimulationSignals.serverSimulation();
-         if (announced > 0 && !SimulationSignals.announcedSimulationFake()) {
-            return announced;
-         }
+         return announced > 0 && !SimulationSignals.announcedSimulationFake() ? announced : 4;
       }
 
-      return this.simDistance.get();
+      return configured;
    }
 
    private ScoreStore.ScoringConfig buildConfig() {
@@ -397,6 +428,7 @@ public class SusChunks extends Module {
    public void onActivate() {
       this.scope = null;
       this.store.clear();
+      this.store.resetSignals();
       this.flaggedSnapshot = EMPTY_SNAPSHOT;
       this.rescanDue.clear();
       this.clearGlowJobs();
@@ -643,7 +675,7 @@ public class SusChunks extends Module {
 
    @EventHandler
    private void onRender3D(Render3DEvent event) {
-      if (this.mc.player != null) {
+      if (this.mc.player != null && SusFinds.engineMayDraw(this.draw.get())) {
          long[] snapshot = this.flaggedSnapshot;
          if (snapshot.length != 0) {
             int playerChunkX = this.mc.player.getBlockX() >> 4;

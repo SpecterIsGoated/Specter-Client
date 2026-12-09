@@ -639,7 +639,7 @@ public final class DonutGramApp extends PhoneApplication {
       if (p == null) return;
       this.uploading = true;
       this.status = null;
-      GramService.get().upload(p.bytes(), p.mime(), caption.get().trim()).whenComplete((res, err) -> {
+      GramService.get().upload(p.bytes(), p.mime(), caption.get().trim(), p.capture()).whenComplete((res, err) -> {
          this.uploading = false;
          if (err != null) {
             this.status = GramService.message(err);

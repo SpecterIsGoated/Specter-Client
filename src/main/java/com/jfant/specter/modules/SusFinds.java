@@ -18,6 +18,10 @@ import com.jfant.specter.core.settings.KeybindSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.notify.Alerts;
+import com.jfant.specter.webhook.Webhook;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.jfant.specter.core.systems.modules.Modules;
 import com.jfant.specter.core.utils.Utils;
 import com.jfant.specter.core.utils.misc.Keybind;
@@ -59,9 +63,31 @@ public class SusFinds extends Module {
       ConfirmedOnly
    }
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   /** How a detector engine (Sus Chunks, Sus Chunks V2) draws its own overlay. */
+   public enum EngineDraw {
+      Auto,
+      Always,
+      Never
+   }
+
+   /** Auto = only while Sus Finds is off, because Sus Finds already draws the merged finds. */
+   public static boolean engineMayDraw(EngineDraw mode) {
+      if (mode == EngineDraw.Never) return false;
+      if (mode == EngineDraw.Always) return true;
+      SusFinds finds = Modules.get().get(SusFinds.class);
+      return finds == null || !finds.isActive();
+   }
+
+   public enum AlertLevel {
+      Confirmed,
+      Likely,
+      All
+   }
+
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
-   private final Setting<Integer> mergeRadius = this.sgGeneral
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
+   private final Setting<Integer> mergeRadius = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("merge-radius")
@@ -71,7 +97,7 @@ public class SusFinds extends Module {
             .sliderRange(1, 24)
             .build()
       );
-   private final Setting<Integer> keepDays = this.sgGeneral
+   private final Setting<Integer> keepDays = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("keep-days")
@@ -81,18 +107,17 @@ public class SusFinds extends Module {
             .sliderRange(0, 60)
             .build()
       );
-   private final Setting<Boolean> chat = this.sgGeneral
-      .add(new BoolSetting.Builder().name("chat").description("Say new finds and finds that become Confirmed in chat.").defaultValue(true).build());
-   private final Setting<Boolean> chatUncertain = this.sgGeneral
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Sus Finds", false);
+   private final Setting<AlertLevel> alertLevel = this.sgAlerts
       .add(
-         new BoolSetting.Builder()
-            .name("chat-uncertain")
-            .description("Also say brand-new Uncertain finds (off: only Likely and Confirmed ones are said).")
-            .defaultValue(false)
-            .visible(this.chat::get)
+         new EnumSetting.Builder<AlertLevel>()
+            .name("alert-level")
+            .description("Which new finds are announced: only Confirmed ones, Likely and Confirmed, or every one including Uncertain. A find that becomes Confirmed is always announced.")
+            .defaultValue(AlertLevel.Likely)
+            .visible(() -> this.alerts.notify.get() != Alerts.Mode.Off || this.alerts.webhookOn())
             .build()
       );
-   private final Setting<Keybind> mapKey = this.sgGeneral
+   private final Setting<Keybind> mapKey = this.sgAdvanced
       .add(
          new KeybindSetting.Builder()
             .name("map-key")
@@ -117,7 +142,7 @@ public class SusFinds extends Module {
       .add(new BoolSetting.Builder().name("beams").description("A beam up through the middle of each find, seen through walls.").defaultValue(true).build());
    private final Setting<Boolean> outlines = this.sgRender
       .add(new BoolSetting.Builder().name("outlines").description("Outline the chunks a find covers.").defaultValue(true).build());
-   private final Setting<Integer> outlineY = this.sgRender
+   private final Setting<Integer> outlineY = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("outline-y")
@@ -128,7 +153,7 @@ public class SusFinds extends Module {
             .visible(this.outlines::get)
             .build()
       );
-   private final Setting<Boolean> labels = this.sgRender
+   private final Setting<Boolean> labels = this.sgAdvanced
       .add(new BoolSetting.Builder().name("labels").description("A label over each find: number, confidence, size and distance.").defaultValue(true).build());
 
    private final SusFindStore store = new SusFindStore();
@@ -177,6 +202,10 @@ public class SusFinds extends Module {
          "sus-finds",
          "Keeps one list of the suspicious areas Sus Chunks and Sus Chunks V2 flag: grouped, never duplicated, rated Confirmed / Likely / Uncertain, remembered, with a map."
       );
+      this.alerts.migrate("chat", null);
+      this.settings.legacy("chat-uncertain", tag -> {
+         if (tag.getBooleanOr("value", false)) this.alertLevel.set(AlertLevel.All);
+      });
    }
 
    public static SusFinds get() {
@@ -277,15 +306,24 @@ public class SusFinds extends Module {
    }
 
    private void announce(SusFindStore.Result result) {
-      if (!this.chat.get() || !result.any()) return;
+      if (!result.any()) return;
+      AlertLevel level = this.alertLevel.get();
       for (SusFind f : result.created()) {
          SusFind.Confidence c = f.confidence();
-         if (c == SusFind.Confidence.UNCERTAIN && !this.chatUncertain.get()) continue;
-         this.info("New find #%d (%s) at %d, %d - %s.", f.id, c.title, f.blockX(), f.blockZ(), f.sourceText());
+         if (level == AlertLevel.Confirmed && c != SusFind.Confidence.CONFIRMED) continue;
+         if (level == AlertLevel.Likely && c == SusFind.Confidence.UNCERTAIN) continue;
+         this.say(String.format("New find #%d (%s) at %d, %d - %s.", f.id, c.title, f.blockX(), f.blockZ(), f.sourceText()), "New find", Webhook.ORANGE);
       }
       for (SusFind f : result.confirmed()) {
-         this.info("Find #%d is now Confirmed (%s) at %d, %d.", f.id, f.joins >= 2 ? "flagged again on a later join" : "both detectors agree", f.blockX(), f.blockZ());
+         this.say(
+            String.format("Find #%d is now Confirmed (%s) at %d, %d.", f.id, f.joins >= 2 ? "flagged again on a later join" : "both detectors agree", f.blockX(), f.blockZ()),
+            "Find confirmed", Webhook.RED);
       }
+   }
+
+   private void say(String text, String title, int color) {
+      this.alerts.send(new ItemStack(Items.RECOVERY_COMPASS), title, text);
+      this.alerts.webhook(new Webhook.Embed(title, text, color).context());
    }
 
    public boolean shown(SusFind f) {

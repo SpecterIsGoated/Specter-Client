@@ -100,12 +100,12 @@ public class AntiVanish extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgPosition = this.settings.createGroup("Position");
-   private final SettingGroup sgWebhook = this.settings.createGroup("Webhook");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> developers = this.sgGeneral
       .add(new BoolSetting.Builder().name("developers").description("Watch the owner and developers.").defaultValue(true).build());
    private final Setting<Boolean> staffShown = this.sgGeneral
       .add(new BoolSetting.Builder().name("staff").description("Watch admins, mods and helpers, senior ones included.").defaultValue(true).build());
-   private final Setting<Integer> sensorRange = this.sgGeneral
+   private final Setting<Integer> sensorRange = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("sensor-range")
@@ -115,7 +115,7 @@ public class AntiVanish extends Module {
             .sliderRange(8, 128)
             .build()
       );
-   private final Setting<Boolean> unseenActivity = this.sgGeneral
+   private final Setting<Boolean> unseenActivity = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("unseen-activity")
@@ -123,7 +123,7 @@ public class AntiVanish extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> targetableCheck = this.sgGeneral
+   private final Setting<Boolean> targetableCheck = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("targetable-check")
@@ -133,7 +133,7 @@ public class AntiVanish extends Module {
             .defaultValue(false)
             .build()
       );
-   private final Setting<Boolean> knownStaffCheck = this.sgGeneral
+   private final Setting<Boolean> knownStaffCheck = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("known-staff-check")
@@ -161,7 +161,7 @@ public class AntiVanish extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> goliathBigAlert = this.sgAlerts
+   private final Setting<Boolean> goliathBigAlert = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("goliath-big-alert")
@@ -182,7 +182,7 @@ public class AntiVanish extends Module {
       );
    private final Setting<Boolean> chatMessage = this.sgAlerts
       .add(new BoolSetting.Builder().name("chat-message").description("Also say it in chat. Only you see it.").defaultValue(true).build());
-   private final WebhookSettings webhook = new WebhookSettings(this.sgWebhook, "Anti Vanish");
+   private final WebhookSettings webhook = new WebhookSettings(this.sgAdvanced, "Anti Vanish");
    private final CardSpot spot = new CardSpot(this, this.sgPosition, Corner.TopLeft, 4, 120);
    private final Setting<Double> scale = this.sgPosition
       .add(
@@ -950,7 +950,7 @@ public class AntiVanish extends Module {
             this.goliathShown.remove(this.goliathShown.size() - 1);
          }
 
-         if (!this.shownSuspects.isEmpty() || !this.unseenShown.isEmpty() || !this.goliathShown.isEmpty() || !this.hideWhenClear.get()) {
+         if (!this.shownSuspects.isEmpty() || !this.unseenShown.isEmpty() || !this.goliathShown.isEmpty() || !this.hideWhenClear.get() || CardSpot.previewing()) {
             Font tr = this.mc.font;
             int suspectRows = Math.max(1, this.shownSuspects.size() + (more > 0 ? 1 : 0));
             int lineCount = suspectRows
@@ -964,7 +964,7 @@ public class AntiVanish extends Module {
             matrices.pushMatrix();
             matrices.translate(Math.round(this.spot.x()), Math.round(this.spot.y()));
             matrices.scale(sc, sc);
-            PurpleCard.card(ctx, 0, 0, 190, boxHeight);
+            com.jfant.specter.render.HudCards.background(ctx, this.spot, 0, 0, 190, boxHeight);
             matrices.translate(7.0F, 7.0F);
             boolean alarm = false;
 
@@ -974,12 +974,12 @@ public class AntiVanish extends Module {
 
             String count = alarm ? "Watched" : (this.shownSuspects.isEmpty() ? "Clear" : this.shownSuspects.size() + " hidden");
             int countColor = alarm ? pulse(-43691, now) : (this.shownSuspects.isEmpty() ? -4149795 : -22016);
-            CardText.draw(ctx, "Anti Vanish", 0.0F, 0.0F, -1065473, true);
+            CardText.draw(ctx, "Anti Vanish", 0.0F, 0.0F, com.jfant.specter.gui.theme.Pal.hudLabel, true);
             CardText.draw(ctx, count, (float)(innerWidth - CardText.width(count)), 0.0F, countColor, true);
-            ctx.fill(0, 11, innerWidth, 12, 1440926975);
+            ctx.fill(0, 11, innerWidth, 12, com.jfant.specter.gui.theme.Pal.divider);
             int rowY = 15;
             if (this.shownSuspects.isEmpty()) {
-               CardText.draw(ctx, "No hidden staff", 0.0F, (float)rowY, -4149795, true);
+               CardText.draw(ctx, "No hidden staff", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
             }
 
             for (AntiVanish.Suspect sx : this.shownSuspects) {
@@ -988,12 +988,12 @@ public class AntiVanish extends Module {
             }
 
             if (more > 0) {
-               CardText.draw(ctx, "+" + more + " more", 0.0F, (float)rowY, -4149795, true);
+               CardText.draw(ctx, "+" + more + " more", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
             }
 
             if (!this.unseenShown.isEmpty()) {
                rowY = 15 + suspectRows * 12;
-               CardText.draw(ctx, "Unseen activity", 0.0F, (float)rowY, -1911561, true);
+               CardText.draw(ctx, "Unseen activity", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudText, true);
                rowY += 12;
 
                for (AntiVanish.Unseen rowx : this.unseenShown) {
@@ -1009,14 +1009,14 @@ public class AntiVanish extends Module {
 
             if (!this.goliathShown.isEmpty()) {
                rowY = 15 + (suspectRows + (this.unseenShown.isEmpty() ? 0 : 1 + this.unseenShown.size())) * 12;
-               CardText.draw(ctx, "On your goliath", 0.0F, (float)rowY, -1911561, true);
+               CardText.draw(ctx, "On your goliath", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudText, true);
                rowY += 12;
 
                for (GoliathStaff.Here h : this.goliathShown) {
                   String status = h.here() ? "here " + ago(now - h.since) : (h.loggedOff ? "logged off " : "left ") + ago(now - h.leftAt);
                   int color = h.here() ? pulse(-43691, now) : -4149795;
                   int statusWidth = CardText.width(status) + 6;
-                  CardText.draw(ctx, clip(tr, Component.literal(h.name), innerWidth - statusWidth), 0.0F, (float)rowY, h.here() ? -1 : -4149795, true);
+                  CardText.draw(ctx, clip(tr, Component.literal(h.name), innerWidth - statusWidth), 0.0F, (float)rowY, h.here() ? com.jfant.specter.gui.theme.Pal.hudText : com.jfant.specter.gui.theme.Pal.hudDim, true);
                   CardText.draw(ctx, status, (float)(innerWidth - CardText.width(status)), (float)rowY, color, true);
                   rowY += 12;
                }
@@ -1033,7 +1033,7 @@ public class AntiVanish extends Module {
       boolean watching = now - s.watchingAt < 5000L;
       String status = watching ? "Watching you" : status(s, now);
       int statusWidth = CardText.width(status) + 6;
-      CardText.draw(ctx, clip(tr, Component.literal(s.name), innerWidth - 8 - 4 - statusWidth), 12.0F, (float)y, s.leftAt != 0L ? -4149795 : -1, true);
+      CardText.draw(ctx, clip(tr, Component.literal(s.name), innerWidth - 8 - 4 - statusWidth), 12.0F, (float)y, s.leftAt != 0L ? com.jfant.specter.gui.theme.Pal.hudDim : com.jfant.specter.gui.theme.Pal.hudText, true);
       CardText.draw(ctx, status, (float)(innerWidth - CardText.width(status)), (float)y, watching ? pulse(-43691, now) : pulse(-22016, now), true);
    }
 

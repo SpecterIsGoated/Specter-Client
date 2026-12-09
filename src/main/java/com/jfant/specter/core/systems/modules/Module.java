@@ -49,6 +49,8 @@ public abstract class Module implements ISerializable<Module>, Comparable<Module
     public boolean toggleOnBindRelease = false;
     public boolean chatFeedback = true;
     public boolean favorite = false;
+    /** Not shown in any module list or search (kept registered for old saves and binds). Not saved. */
+    public boolean hiddenInGui = false;
 
     public Module(Category category, String name, String description, String... aliases) {
         if (name.contains(" "))

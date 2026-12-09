@@ -19,6 +19,18 @@ public abstract class EnvironmentAttributeInterpolatorMixin {
       if (Atmosphere.on()) {
          cir.setReturnValue(Atmosphere.override(attribute, (V)cir.getReturnValue()));
       }
+      // Nether / End colour variants (Overworld is Atmosphere's)
+      cir.setReturnValue(com.jfant.specter.modules.DimensionSky.override(attribute, cir.getReturnValue()));
+      // Time Set's fog-distance
+      float fog = com.jfant.specter.modules.TimeSet.fogScale();
+      if (fog != 1.0F
+         && (attribute == net.minecraft.world.attribute.EnvironmentAttributes.FOG_START_DISTANCE
+            || attribute == net.minecraft.world.attribute.EnvironmentAttributes.FOG_END_DISTANCE
+            || attribute == net.minecraft.world.attribute.EnvironmentAttributes.SKY_FOG_END_DISTANCE
+            || attribute == net.minecraft.world.attribute.EnvironmentAttributes.CLOUD_FOG_END_DISTANCE)
+         && cir.getReturnValue() instanceof Float distance) {
+         cir.setReturnValue((V)(Float)(distance * fog));
+      }
       // Skybox: far terrain fades into the picture's own horizon colour instead of a sky that is not there
       if (attribute == net.minecraft.world.attribute.EnvironmentAttributes.FOG_COLOR && com.jfant.specter.modules.Skyboxes.active()) {
          cir.setReturnValue((V)new org.joml.Vector3f(com.jfant.specter.sky.SkyboxRenderer.horizon()));

@@ -35,7 +35,9 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Images for DonutGram: downloaded post pictures (memory cache of textures, plus a disk cache that forgets anything
  * older than a day since posts only live that long), camera photos to post (scaled to 1280 x 720 at most and encoded as
- * JPEG off the game thread). Posting a file from disk is deliberately impossible.
+ * JPEG off the game thread). Posting a file from disk is deliberately impossible, and the server enforces it: every
+ * photo gets a capture ticket the moment it's taken, and only this encoder's exact JPEG at the ticket's size is
+ * accepted (server gramcamera.js - keep fit() and jpeg() in step with it).
  */
 public final class GramImages {
    public static final int MAX_W = 1280;
@@ -155,13 +157,15 @@ public final class GramImages {
 
    // ============================================================================================== posting
 
-   /** A picture ready to post: the encoded bytes and a small preview texture. */
-   public record Prepared(byte[] bytes, String mime, int width, int height, Identifier preview) {
+   /** A picture ready to post: the encoded bytes, a small preview texture and the capture ticket it was taken with. */
+   public record Prepared(byte[] bytes, String mime, int width, int height, Identifier preview, String capture) {
    }
 
    /** Scales and encodes a captured frame (the NativeImage is closed here). Completes on the game thread. */
    public static CompletableFuture<Prepared> fromCapture(NativeImage image) {
       int w = image.getWidth(), h = image.getHeight();
+      // ask for the capture ticket now, while the picture is encoded
+      CompletableFuture<com.google.gson.JsonObject> ticket = GramService.get().captureTicket(w, h);
       int[] abgr = image.getPixelsABGR();
       image.close();
       BufferedImage src = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
@@ -174,7 +178,12 @@ public final class GramImages {
          src.setRGB(0, 0, w, h, rgb, 0, w);
          return src;
       }, WORK);
-      return prepare(f);
+      return prepare(f).thenCombine(ticket, (p, t) -> {
+         if (t.get("width").getAsInt() != p.width() || t.get("height").getAsInt() != p.height()) {
+            throw new GramService.GramException(0, "size", "This photo's size doesn't match what DonutGram expects. Update Specter.", null);
+         }
+         return new Prepared(p.bytes(), p.mime(), p.width(), p.height(), p.preview(), t.get("capture").getAsString());
+      });
    }
 
    private static CompletableFuture<Prepared> prepare(CompletableFuture<BufferedImage> source) {
@@ -183,18 +192,12 @@ public final class GramImages {
          byte[] bytes;
          String mime = "image/jpeg";
          try {
+            // only these two qualities: the server recognises the camera by this encoder's exact tables
             bytes = jpeg(scaled, 0.86F);
             if (bytes.length > 950_000) bytes = jpeg(scaled, 0.7F);
          } catch (IOException | RuntimeException e) {
-            SpecterClientAddon.LOG.warn("DonutGram: JPEG encoding failed, using PNG", e);
-            try {
-               ByteArrayOutputStream out = new ByteArrayOutputStream();
-               ImageIO.write(fit(scaled, 960, 540), "png", out);
-               bytes = out.toByteArray();
-               mime = "image/png";
-            } catch (IOException e2) {
-               throw new RuntimeException("Couldn't encode the picture.", e2);
-            }
+            SpecterClientAddon.LOG.warn("DonutGram: JPEG encoding failed", e);
+            throw new RuntimeException("Couldn't encode the picture.", e);
          }
          BufferedImage thumb = fit(scaled, 480, 480);
          return new Object[]{bytes, mime, scaled.getWidth(), scaled.getHeight(), toNative(thumb)};
@@ -206,7 +209,7 @@ public final class GramImages {
             return;
          }
          Identifier preview = PhoneTextures.image("gram/compose", (NativeImage)r[4]);
-         out.complete(new Prepared((byte[])r[0], (String)r[1], (int)r[2], (int)r[3], preview));
+         out.complete(new Prepared((byte[])r[0], (String)r[1], (int)r[2], (int)r[3], preview, ""));
       }));
       return out;
    }

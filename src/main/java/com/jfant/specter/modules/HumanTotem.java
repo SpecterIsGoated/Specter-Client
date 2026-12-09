@@ -16,18 +16,31 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.core.utils.entity.DamageUtils;
+import com.jfant.specter.core.utils.player.InvUtils;
 import com.jfant.specter.notify.Notifications;
+import com.jfant.specter.pvp.ActionClaim;
+import com.jfant.specter.pvp.Blast;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 public class HumanTotem extends Module {
    private static final int TOTEM_POP = 35;
@@ -39,6 +52,7 @@ public class HumanTotem extends Module {
    private final SettingGroup sgTiming = this.settings.createGroup("Timing");
    private final SettingGroup sgEmergency = this.settings.createGroup("Emergency");
    private final SettingGroup sgHotbar = this.settings.createGroup("Hotbar");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<HumanTotem.Method> method = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("method"))
@@ -89,7 +103,7 @@ public class HumanTotem extends Module {
             .sliderRange(1, 10)
             .build()
       );
-   private final Setting<Integer> closeDelay = this.sgTiming
+   private final Setting<Integer> closeDelay = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("close-delay")
@@ -100,37 +114,26 @@ public class HumanTotem extends Module {
             .visible(() -> this.method.get() == HumanTotem.Method.OpenInventory)
             .build()
       );
-   private final Setting<Boolean> randomize = this.sgTiming
-      .add(
-         new BoolSetting.Builder()
-            .name("randomize-timings")
-            .description(
-               "Draw every wait (noticing, picking, opening, clicking, closing) fresh around its setting, never the same twice in a row. Off: every wait is exactly its setting."
-            )
-            .defaultValue(true)
-            .build()
-      );
    private final Setting<Integer> variation = this.sgTiming
       .add(
          new IntSetting.Builder()
             .name("timing-variation")
-            .description("How far each wait may stray from its setting, in percent. 25 is the classic Human Totem spread.")
+            .description("How far each wait may stray from its setting, drawn fresh every time so no two are alike, in percent. 25 is the classic Human Totem spread. 0 = every wait is exactly its setting.")
             .defaultValue(25)
             .range(0, 60)
             .sliderRange(0, 60)
-            .visible(this.randomize::get)
             .build()
       );
    private final Setting<HumanTotem.Emergency> emergency = this.sgEmergency
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("emergency"))
                   .description(
-                     "When a refill is an emergency: its waits are squeezed into emergency-budget and it goes before any other module's inventory work. On Pop: for 3 seconds after a totem pops. Pop Or Low Health: also whenever your health is at or under emergency-health."
+                     "When a refill is an emergency: its waits are squeezed into emergency-budget and it goes before any other module's inventory work and before the crystal and anchor macros. On Pop: for 3 seconds after a totem pops. Pop Or Low Health: also whenever your health is at or under emergency-health. Pop, Low Health Or Danger: also while a crystal or charged anchor near you, a falling mace or your own fall would take your last health."
                   ))
-               .defaultValue(HumanTotem.Emergency.Pop))
+               .defaultValue(HumanTotem.Emergency.Danger))
             .build()
       );
-   private final Setting<Double> emergencyHealth = this.sgEmergency
+   private final Setting<Double> emergencyHealth = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("emergency-health")
@@ -138,10 +141,10 @@ public class HumanTotem extends Module {
             .defaultValue(8.0)
             .range(1.0, 20.0)
             .sliderRange(1.0, 20.0)
-            .visible(() -> this.emergency.get() == HumanTotem.Emergency.PopOrHealth)
+            .visible(() -> this.emergency.get() == HumanTotem.Emergency.PopOrHealth || this.emergency.get() == HumanTotem.Emergency.Danger)
             .build()
       );
-   private final Setting<Integer> emergencyBudget = this.sgEmergency
+   private final Setting<Integer> emergencyBudget = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("emergency-budget")
@@ -150,6 +153,16 @@ public class HumanTotem extends Module {
             .range(0, 400)
             .sliderRange(0, 300)
             .visible(() -> this.emergency.get() != HumanTotem.Emergency.Off)
+            .build()
+      );
+   private final Setting<Boolean> hotbarBridge = this.sgAdvanced
+      .add(
+         new BoolSetting.Builder()
+            .name("hotbar-bridge")
+            .description(
+               "In an emergency with an empty offhand and a totem on your hotbar, select that hotbar slot at once so you are covered while the offhand refill finishes, then go back to the slot you had. Crystal and anchor macros stand down meanwhile."
+            )
+            .defaultValue(true)
             .build()
       );
    private final Setting<Boolean> keepHotbar = this.sgHotbar
@@ -162,7 +175,18 @@ public class HumanTotem extends Module {
             .defaultValue(false)
             .build()
       );
-   private final List<Setting<Boolean>> hotbarSlots = new ArrayList<>();
+   private final Setting<String> hotbarSlotText = this.sgHotbar
+      .add(
+         new com.jfant.specter.core.settings.StringSetting.Builder()
+            .name("hotbar-slots")
+            .description("The hotbar slots (1-9) that may hold the hotbar totem, separated by spaces or commas: 9, or 1 5 9.")
+            .defaultValue("9")
+            .choices("1", "2", "3", "4", "5", "6", "7", "8", "9")
+            .visible(this.keepHotbar::get)
+            .build()
+      );
+   private String slotTextParsed = "";
+   private boolean[] slotMask = new boolean[9];
    private final InvTiming timing;
    private final Object emptyKey;
    private final Object troubleKey;
@@ -179,6 +203,22 @@ public class HumanTotem extends Module {
    private int jobToken;
    private boolean outNotified;
    private boolean lastFailed;
+   private int bridgeSlot = -1;
+   private int bridgeFrom = -1;
+   private int bridgeTicks;
+   private int dangerCheckedAt = -100;
+   private boolean dangerNow;
+
+   // nine slot toggles became one list; randomize + variation became variation (0 = exact)
+   {
+      this.settings.legacy("randomize-timings", tag -> {
+         if (!tag.getBooleanOr("value", true)) this.variation.set(0);
+      });
+      for (int i = 1; i <= 9; i++) {
+         final int slot = i;
+         this.settings.legacy("slot-" + i, tag -> this.legacySlot(slot, tag.getBooleanOr("value", slot == 9)));
+      }
+   }
 
    public HumanTotem() {
       super(
@@ -188,21 +228,6 @@ public class HumanTotem extends Module {
          "Keeps a totem in your offhand: notices an empty or popped offhand, picks a totem and swaps it in at a human pace you set, checks the server took it, and hurries after a pop. Can also keep one in a hotbar slot.",
          new String[]{"auto-totem"}
       );
-
-      for (int i = 1; i <= 9; i++) {
-         this.hotbarSlots
-            .add(
-               this.sgHotbar
-                  .add(
-                     new BoolSetting.Builder()
-                        .name("slot-" + i)
-                        .description("Hotbar slot " + i + " may hold the hotbar totem.")
-                        .defaultValue(i == 9)
-                        .visible(this.keepHotbar::get)
-                        .build()
-                  )
-            );
-      }
 
       this.timing = new InvTiming();
       this.emptyKey = new Object();
@@ -224,6 +249,10 @@ public class HumanTotem extends Module {
    @Override
    public void onDeactivate() {
       InvSync.cancel(this);
+      // switched off mid-bridge: hand back the slot the player had, like the bridge itself does when it ends
+      if (this.bridgeSlot >= 0 && this.mc.player != null && this.mc.player.getInventory().getSelectedSlot() == this.bridgeSlot && Inventory.isHotbarSlot(this.bridgeFrom)) {
+         InvUtils.swap(this.bridgeFrom, false);
+      }
       this.reset();
    }
 
@@ -236,6 +265,10 @@ public class HumanTotem extends Module {
       this.previousSource = -1;
       this.emergencyUntil = 0L;
       this.jobToken++;
+      this.bridgeSlot = -1;
+      this.bridgeFrom = -1;
+      this.dangerCheckedAt = -100;
+      ActionClaim.release(this);
    }
 
    public String statusText() {
@@ -270,7 +303,8 @@ public class HumanTotem extends Module {
 
    @EventHandler
    private void onRender2D(Render2DEvent event) {
-      this.update();
+      // only the waits (noticing, picking) need frame resolution; idle detection runs on the tick
+      if (this.phase == HumanTotem.Phase.NOTICE || this.phase == HumanTotem.Phase.TARGET) this.update();
    }
 
    @EventHandler
@@ -282,7 +316,7 @@ public class HumanTotem extends Module {
    private void update() {
       if (this.mc.level != null && this.mc.player != null && this.mc.gameMode != null && this.mc.player.isAlive() && !(this.mc.player.getHealth() <= 0.0F)) {
          long now = System.nanoTime();
-         this.timing.configure(this.randomize.get(), this.variation.get().intValue());
+         this.timing.configure(this.variation.get() > 0, this.variation.get().intValue());
          this.watchSupply();
          if (this.phase != HumanTotem.Phase.SUBMITTED) {
             if (!this.canInteract()) {
@@ -312,13 +346,18 @@ public class HumanTotem extends Module {
                   }
 
                   this.goal = HumanTotem.Goal.OFFHAND;
+                  boolean urgent = this.emergencyNow(now);
+                  this.claim(urgent);
+                  this.bridge(urgent);
                   if (!this.hasOffhandSource()) {
                      this.cancelSchedule();
                   } else {
-                     this.pace(now, this.emergencyNow(now));
+                     this.pace(now, urgent);
                   }
                } else {
                   this.attempts = 0;
+                  this.bridge(false);
+                  this.claim(false);
                   if (this.goal == HumanTotem.Goal.OFFHAND && this.phase != HumanTotem.Phase.IDLE) {
                      this.cancelSchedule();
                   }
@@ -490,8 +529,115 @@ public class HumanTotem extends Module {
       return switch ((HumanTotem.Emergency)this.emergency.get()) {
          case Off -> false;
          case Pop -> now < this.emergencyUntil;
-         case PopOrHealth -> now < this.emergencyUntil || this.mc.player.getHealth() + this.mc.player.getAbsorptionAmount() <= this.emergencyHealth.get();
+         case PopOrHealth -> now < this.emergencyUntil || this.lowHealth();
+         case Danger -> now < this.emergencyUntil || this.lowHealth() || this.danger();
       };
+   }
+
+   private boolean lowHealth() {
+      return this.mc.player.getHealth() + this.mc.player.getAbsorptionAmount() <= this.emergencyHealth.get();
+   }
+
+   /**
+    * Something close would take all your health, so a totem has to be in your hand before it lands. Looked at only while the
+    * offhand is the thing that is missing, and at most every third tick: crystals within 12 blocks, charged anchors within 8
+    * (where they explode), a mace swung by a player who is falling at you, and your own fall.
+    */
+   private boolean danger() {
+      LocalPlayer player = this.mc.player;
+      int tick = player.tickCount;
+      if (tick >= this.dangerCheckedAt && tick - this.dangerCheckedAt < 3) {
+         return this.dangerNow;
+      }
+
+      this.dangerCheckedAt = tick;
+      this.dangerNow = this.scanDanger(player);
+      return this.dangerNow;
+   }
+
+   private boolean scanDanger(LocalPlayer player) {
+      float health = player.getHealth() + player.getAbsorptionAmount();
+      float lethal = health - 1.0F;
+      if (!player.onGround() && !player.isInWater() && !player.onClimbable() && player.fallDistance - 3.0F >= lethal) {
+         return true;
+      }
+
+      int crystals = 0;
+      for (EndCrystal crystal : this.mc.level.getEntitiesOfClass(EndCrystal.class, player.getBoundingBox().inflate(12.0), Entity::isAlive)) {
+         if (++crystals > 6) break;
+         if (Blast.crystal(player, crystal.position(), null) >= lethal) return true;
+      }
+
+      for (Player other : this.mc.level.players()) {
+         if (other != player && other.isAlive() && other.getMainHandItem().is(Items.MACE) && other.fallDistance > 1.5F && other.distanceTo(player) < 8.0F) {
+            if (DamageUtils.getAttackDamage(other, player) >= lethal) return true;
+         }
+      }
+
+      if (Blast.anchorsExplode(this.mc.level)) {
+         BlockPos feet = player.blockPosition();
+         for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-8, -8, -8), feet.offset(8, 8, 8))) {
+            BlockState state = this.mc.level.getBlockState(pos);
+            if (state.is(Blocks.RESPAWN_ANCHOR) && state.getValue(RespawnAnchorBlock.CHARGE) > 0 && Blast.anchor(player, pos.immutable()) >= lethal) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /** The refill outranks the crystal and anchor macros for as long as it is an emergency, so they stop clicking and swapping. */
+   private void claim(boolean urgent) {
+      if (urgent && this.hasOffhandSource()) {
+         ActionClaim.acquire(this, ActionClaim.Priority.EMERGENCY);
+      } else if (this.bridgeSlot < 0) {
+         ActionClaim.release(this);
+      }
+   }
+
+   /** A totem works from the main hand too: select a hotbar one while the offhand is being refilled, then go back. */
+   private void bridge(boolean urgent) {
+      LocalPlayer player = this.mc.player;
+      Inventory inventory = player.getInventory();
+      if (this.bridgeSlot >= 0) {
+         boolean moved = inventory.getSelectedSlot() != this.bridgeSlot;
+         boolean over = !urgent || !this.needsOffhand();
+         if (moved || (over && ++this.bridgeTicks >= 3)) {
+            if (!moved && Inventory.isHotbarSlot(this.bridgeFrom) && !player.isUsingItem()) {
+               InvUtils.swap(this.bridgeFrom, false);
+            }
+
+            this.bridgeSlot = -1;
+            this.bridgeFrom = -1;
+            ActionClaim.release(this);
+         } else if (!over) {
+            this.bridgeTicks = 0;
+         }
+
+         return;
+      }
+
+      if (!urgent || !this.hotbarBridge.get() || !this.needsOffhand() || player.isUsingItem() || this.mc.gui.screen() != null) {
+         return;
+      }
+
+      if (player.getMainHandItem().is(Items.TOTEM_OF_UNDYING)) {
+         return;
+      }
+
+      for (int i = 0; i < 9; i++) {
+         if (inventory.getItem(i).is(Items.TOTEM_OF_UNDYING)) {
+            if (ActionClaim.acquire(this, ActionClaim.Priority.EMERGENCY)) {
+               this.bridgeFrom = inventory.getSelectedSlot();
+               this.bridgeSlot = i;
+               this.bridgeTicks = 0;
+               InvUtils.swap(i, false);
+            }
+
+            return;
+         }
+      }
    }
 
    @EventHandler
@@ -597,7 +743,7 @@ public class HumanTotem extends Module {
                return -1;
             } else {
                for (int ix : hotbar) {
-                  if (!this.hotbarSlots.get(ix).get() || !this.keepHotbar.get()) {
+                  if (!this.slotOn(ix) || !this.keepHotbar.get()) {
                      return ix;
                   }
                }
@@ -635,11 +781,35 @@ public class HumanTotem extends Module {
       return isSource(this.mc.player.getInventory(), index, what == HumanTotem.Goal.OFFHAND);
    }
 
+   /** Whether hotbar slot {@code index} (0-8) is one the hotbar totem may use. */
+   private boolean slotOn(int index) {
+      String text = this.hotbarSlotText.get();
+      if (!text.equals(this.slotTextParsed)) {
+         this.slotTextParsed = text;
+         boolean[] mask = new boolean[9];
+         for (String part : text.split("[^1-9]+")) {
+            if (!part.isEmpty()) mask[part.charAt(0) - '1'] = true;
+         }
+         this.slotMask = mask;
+      }
+      return index >= 0 && index < 9 && this.slotMask[index];
+   }
+
+   private final java.util.TreeSet<Integer> legacySlots = new java.util.TreeSet<>(java.util.Set.of(9));
+
+   private void legacySlot(int slot, boolean on) {
+      if (on) this.legacySlots.add(slot);
+      else this.legacySlots.remove(slot);
+      StringBuilder text = new StringBuilder();
+      for (int s : this.legacySlots) text.append(text.length() == 0 ? "" : " ").append(s);
+      this.hotbarSlotText.set(text.toString());
+   }
+
    private boolean hotbarHasTotem() {
       Inventory inventory = this.mc.player.getInventory();
 
       for (int i = 0; i < 9; i++) {
-         if (this.hotbarSlots.get(i).get() && inventory.getItem(i).is(Items.TOTEM_OF_UNDYING)) {
+         if (this.slotOn(i) && inventory.getItem(i).is(Items.TOTEM_OF_UNDYING)) {
             return true;
          }
       }
@@ -656,7 +826,7 @@ public class HumanTotem extends Module {
          int occupied = -1;
 
          for (int i = 0; i < 9; i++) {
-            if (this.hotbarSlots.get(i).get()) {
+            if (this.slotOn(i)) {
                if (inventory.getItem(i).isEmpty()) {
                   return i;
                }
@@ -678,7 +848,8 @@ public class HumanTotem extends Module {
    public static enum Emergency {
       Off("Off"),
       Pop("On Pop"),
-      PopOrHealth("Pop Or Low Health");
+      PopOrHealth("Pop Or Low Health"),
+      Danger("Pop, Low Health Or Danger");
 
       private final String title;
 

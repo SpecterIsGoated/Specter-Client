@@ -3,3 +3,7 @@
 /run/
 *.log
 /logs/
+
+# internal notes and local tools, kept off GitHub
+/docs/overhaul/
+/tools/skybox/

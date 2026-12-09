@@ -45,7 +45,8 @@ public class AnticheatAlerts extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgCard = this.settings.createGroup("Card");
    private final SettingGroup sgBeams = this.settings.createGroup("Beams");
-   private final Setting<String> feedUrl = this.sgGeneral
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
+   private final Setting<String> feedUrl = this.sgAdvanced
       .add(
          new StringSetting.Builder()
             .name("feed-url")
@@ -53,7 +54,7 @@ public class AnticheatAlerts extends Module {
             .defaultValue("https://anticheat.imjules.be/api.json")
             .build()
       );
-   private final Setting<Integer> interval = this.sgGeneral
+   private final Setting<Integer> interval = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("check-every")
@@ -70,7 +71,7 @@ public class AnticheatAlerts extends Module {
                .defaultValue(AnticheatAlerts.RegionMap.New))
             .build()
       );
-   private final Setting<Boolean> testAlerts = this.sgGeneral
+   private final Setting<Boolean> testAlerts = this.sgAdvanced
       .add(new BoolSetting.Builder().name("test-alerts").description("Also show the feed's test entries.").defaultValue(false).build());
    private final Setting<Boolean> sound = this.sgGeneral
       .add(
@@ -125,7 +126,7 @@ public class AnticheatAlerts extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<SettingColor> beamColor = this.sgBeams
+   private final Setting<SettingColor> beamColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("beam-color")
@@ -336,7 +337,7 @@ public class AnticheatAlerts extends Module {
    private void onRender2D(Render2DEvent event) {
       if (this.card.get() && PvpCard.visible()) {
          List<AnticheatAlerts.Spot> off = this.visible();
-         if (!off.isEmpty() || !this.hideWhenOn.get() || this.error != null) {
+         if (!off.isEmpty() || !this.hideWhenOn.get() || this.error != null || CardSpot.previewing()) {
             this.draw(event.graphics, off);
          }
       }
@@ -347,16 +348,16 @@ public class AnticheatAlerts extends Module {
       int rows = Math.min(off.size(), 5);
       int height = 12 + (rows == 0 ? 0 : rows * 12) + (off.size() > 5 ? 12 : 0) + 12;
       PvpCard.begin(ctx, this.spot, this.scale.get(), 168, height - 3);
-      CardText.draw(ctx, "Anticheat", 0.0F, 0.0F, -1065473, true);
+      CardText.draw(ctx, "Anticheat", 0.0F, 0.0F, PvpCard.label(), true);
       String state = this.error != null && this.fetchedAt == 0L ? "?" : (off.isEmpty() ? "ON" : "OFF x" + off.size());
-      int fill = off.isEmpty() ? -12965291 : -9705867;
-      PvpCard.badge(ctx, state, inner, 0, fill, off.isEmpty() ? -1 : -15069440);
+      int fill = off.isEmpty() ? PvpCard.track() : PvpCard.good();
+      PvpCard.badge(ctx, state, inner, 0, fill, off.isEmpty() ? PvpCard.text() : PvpCard.ink(fill));
       int y = 12;
 
       for (int i = 0; i < rows; i++) {
          AnticheatAlerts.Spot s = off.get(i);
          String left = this.place(s);
-         CardText.draw(ctx, left, 0.0F, (float)y, -1, true);
+         CardText.draw(ctx, left, 0.0F, (float)y, PvpCard.text(), true);
          String right = s.coords().isEmpty() ? "" : s.coords();
          if (s.placed() && this.mc.player != null) {
             double dx = this.mc.player.getX() - s.x();
@@ -364,17 +365,17 @@ public class AnticheatAlerts extends Module {
             right = (right.isEmpty() ? "" : right + "  ") + Math.round(Math.sqrt(dx * dx + dz * dz)) + "m";
          }
 
-         CardText.draw(ctx, right, (float)(inner - CardText.width(right)), (float)y, -4149795, true);
+         CardText.draw(ctx, right, (float)(inner - CardText.width(right)), (float)y, PvpCard.dim(), true);
          y += 12;
       }
 
       if (off.size() > 5) {
-         CardText.draw(ctx, "+" + (off.size() - 5) + " more", 0.0F, (float)y, -4149795, true);
+         CardText.draw(ctx, "+" + (off.size() - 5) + " more", 0.0F, (float)y, PvpCard.dim(), true);
          y += 12;
       }
 
       String foot = this.error != null ? this.error : (this.fetchedAt == 0L ? "Checking the feed..." : "Checked " + ago(this.fetchedAt));
-      CardText.draw(ctx, foot, 0.0F, (float)y, this.error != null ? -22016 : -4149795, true);
+      CardText.draw(ctx, foot, 0.0F, (float)y, this.error != null ? PvpCard.warn() : PvpCard.dim(), true);
       PvpCard.end(ctx);
    }
 

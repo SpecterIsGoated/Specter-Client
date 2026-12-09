@@ -98,14 +98,26 @@ public enum Indicator {
    public final boolean triangulates;
    public final boolean hidden;
    public final boolean defaultOn;
+   public final boolean deadOnDonut;
 
    private Indicator(String csvName, String columnName, String description, double weight, boolean entityTick, boolean triangulates, boolean hidden) {
       this(csvName, columnName, description, weight, entityTick, triangulates, hidden, true);
    }
 
+   /** Indicators whose signal DonutSMP flattens or hides (kelp tops, cave vines, light-read geode glow): off by default, tagged. */
+   private static boolean patchedOnDonut(String csvName) {
+      return csvName.equals("kelp") || csvName.equals("cave-vine") || csvName.equals("glow");
+   }
+
    private Indicator(
       String csvName, String columnName, String description, double weight, boolean entityTick, boolean triangulates, boolean hidden, boolean defaultOn
    ) {
+      this.deadOnDonut = patchedOnDonut(csvName);
+      if (this.deadOnDonut) {
+         defaultOn = false;
+         description = description + " (Patched on DonutSMP: the server flattens this, so it rarely or never fires there. Off by default.)";
+      }
+
       this.defaultOn = defaultOn;
       this.csvName = csvName;
       this.columnName = columnName;

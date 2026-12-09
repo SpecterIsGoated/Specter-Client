@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.render.PurpleCard;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -48,7 +49,7 @@ final class OpenCard extends Card {
       String text = this.value.get();
       int valueRoom = Math.max(20, this.w - 12 - this.decorationWidth() - Ui.width(this.label) - 6);
       String shown = Ui.fit(text, Math.max(valueRoom, this.w / 3));
-      Ui.textRight(ctx, shown, right, textY, Ui.mix(-1, -37177, Ui.hover(this, "value", hover)));
+      Ui.textRight(ctx, shown, right, textY, Ui.mix(Pal.textStrong, Pal.accent, Ui.hover(this, "value", hover)));
       int left = right - Ui.width(shown) - 4;
       if (this.swatch != null) {
          int sx = left - 16;
@@ -61,7 +62,7 @@ final class OpenCard extends Card {
          left -= 20;
       }
 
-      Ui.text(ctx, Ui.fit(this.label, Math.max(16, left - (this.x + 6))), this.x + 6, textY, -1911561);
+      Ui.text(ctx, Ui.fit(this.label, Math.max(16, left - (this.x + 6))), this.x + 6, textY, Pal.text);
    }
 
    @Override

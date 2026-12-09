@@ -177,7 +177,7 @@ public final class Festive {
       int swags = Math.max(1, span / 56);
       float swagW = (float)span / swags;
       int sag = Math.min(4, Math.max(2, room - 5));
-      int wire = -803980762;
+      int wire = com.jfant.specter.gui.theme.Pal.mix(-803980762, com.jfant.specter.gui.theme.Pal.accentDeep | 0xFF000000, 0.25F) & 0x00FFFFFF | -803980762 & 0xFF000000;
 
       for (int px = 0; px <= span; px++) {
          float u = px % swagW / swagW;
@@ -196,7 +196,9 @@ public final class Festive {
          float u = at % swagW / swagW;
          int bx = left + Math.round(at);
          int by = top + Math.round(sag * 4 * u * (1.0F - u)) + 1;
-         int rgb = BULBS[index % BULBS.length];
+         // two of the five bulb colours follow the theme's accents
+         int slot = index % BULBS.length;
+         int rgb = slot == 3 ? com.jfant.specter.gui.theme.Pal.accent & 0xFFFFFF : slot == 4 ? com.jfant.specter.gui.theme.Pal.accent2 & 0xFFFFFF : BULBS[slot];
          double own = 0.62 + 0.38 * Math.sin(t * 1.7 + index * 2.1);
          double wave = Math.max(0.0, 1.0 - Math.abs(t * 0.2 % 1.0 * (span / 9.0 + 6.0) - 3.0 - index) / 2.5);
          float glow = (float)Math.min(1.0, own * 0.75 + wave * 0.6);

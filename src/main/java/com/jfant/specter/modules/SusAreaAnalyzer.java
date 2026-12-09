@@ -1,5 +1,6 @@
 package com.jfant.specter.modules;
 
+import com.jfant.specter.render.EntityIndex;
 import com.jfant.specter.SpecterClientAddon;
 import com.jfant.specter.area.AreaKinds;
 import com.jfant.specter.core.events.render.Render2DEvent;
@@ -63,7 +64,7 @@ public class SusAreaAnalyzer extends Module {
    private static final int MIN_MINERAL = 4;
    private static final String[] COMPASS = new String[]{"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
    private static final AreaKinds.Kind[] KINDS = AreaKinds.KINDS;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
    private final Setting<Integer> sensitivity = this.sgGeneral
       .add(
@@ -88,7 +89,7 @@ public class SusAreaAnalyzer extends Module {
    private final Setting<Boolean> deepslateOnly = this.sgGeneral
       .add(
          new BoolSetting.Builder()
-            .name("deepslate-only")
+            .name("deep-only")
             .description("Only count blocks below y 0, in the deepslate layer. DonutSMP only shows that layer about 2 chunks around you.")
             .defaultValue(false)
             .build()
@@ -115,6 +116,11 @@ public class SusAreaAnalyzer extends Module {
    private final Vector3d labelPos = new Vector3d();
    private final Color line = new Color();
    private static final Color LABEL_TEXT = new Color(235, 235, 235);
+
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("deepslate-only", "deep-only");
+   }
 
    public SusAreaAnalyzer() {
       super(
@@ -332,20 +338,13 @@ public class SusAreaAnalyzer extends Module {
    }
 
    private void sweepEntities() {
-      for (Entity entity : this.mc.level.entitiesForRendering()) {
-         AreaKinds.Kind kind;
-         if (entity instanceof ItemFrame) {
-            kind = AreaKinds.Kind.FRAME;
-         } else if (entity instanceof ArmorStand) {
-            kind = AreaKinds.Kind.ARMOR_STAND;
-         } else {
-            if (!(entity instanceof Villager)) {
-               continue;
-            }
+      for (ItemFrame frame : EntityIndex.frames(this.mc)) this.noteEntity(frame, AreaKinds.Kind.FRAME);
+      for (ArmorStand stand : EntityIndex.stands(this.mc)) this.noteEntity(stand, AreaKinds.Kind.ARMOR_STAND);
+      for (Villager villager : EntityIndex.villagers(this.mc)) this.noteEntity(villager, AreaKinds.Kind.VILLAGER);
+   }
 
-            kind = AreaKinds.Kind.VILLAGER;
-         }
-
+   private void noteEntity(Entity entity, AreaKinds.Kind kind) {
+      {
          long pos = entity.blockPosition().asLong();
          long chunk = ChunkPos.pack(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4);
          Long2ByteOpenHashMap blocks = (Long2ByteOpenHashMap)this.store.get(chunk);

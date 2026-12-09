@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.jfant.specter.anim.Motion;
 import com.jfant.specter.core.utils.misc.Keybind;
@@ -45,8 +46,8 @@ final class KeyCard extends Card implements Focusable {
 
       String value = listening ? "press a key..." : this.keybind.get().toString();
       int textY = Ui.textY(this.y, this.h);
-      Ui.text(ctx, Ui.fit(this.label, Math.max(16, this.w - 12 - Ui.width(value) - 8)), this.x + 6, textY, -1911561);
-      Ui.textRight(ctx, Ui.fit(value, this.w - 12 - 20), this.x + this.w - 6, textY, listening ? -37177 : (this.keybind.get().isSet() ? -1 : -4149795));
+      Ui.text(ctx, Ui.fit(this.label, Math.max(16, this.w - 12 - Ui.width(value) - 8)), this.x + 6, textY, Pal.text);
+      Ui.textRight(ctx, Ui.fit(value, this.w - 12 - 20), this.x + this.w - 6, textY, listening ? Pal.accent : (this.keybind.get().isSet() ? -1 : Pal.textDim));
    }
 
    @Override

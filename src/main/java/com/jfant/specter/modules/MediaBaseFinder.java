@@ -435,7 +435,7 @@ public class MediaBaseFinder extends Module {
       if (this.mc.player != null && this.mc.level != null) {
          this.drawBigText(event.graphics);
          if (this.card.get() && !this.mc.gui.hud.isHidden() && !this.mc.debugEntries.isOverlayVisible()) {
-            if (!this.hideWhenClear.get() || this.settle <= 0 && !this.here.isEmpty()) {
+            if (!this.hideWhenClear.get() || this.settle <= 0 && !this.here.isEmpty() || CardSpot.previewing()) {
                this.drawCard(event.graphics);
             }
          }
@@ -460,18 +460,18 @@ public class MediaBaseFinder extends Module {
       matrices.pushMatrix();
       matrices.translate(Math.round(this.spot.x()), Math.round(this.spot.y()));
       matrices.scale(sc, sc);
-      PurpleCard.card(ctx, 0, 0, boxWidth, boxHeight);
+      com.jfant.specter.render.HudCards.background(ctx, this.spot, 0, 0, boxWidth, boxHeight);
       matrices.translate(7.0F, 7.0F);
       String title = "Media Bases";
-      CardText.draw(ctx, title, 0.0F, 0.0F, -1065473, true);
+      CardText.draw(ctx, title, 0.0F, 0.0F, com.jfant.specter.gui.theme.Pal.hudLabel, true);
       String place = CardText.fit(this.goliath, innerWidth - CardText.width(title) - 8);
-      CardText.draw(ctx, place, (float)(innerWidth - CardText.width(place)), 0.0F, -4149795, true);
-      ctx.fill(0, 11, innerWidth, 12, 1440926975);
+      CardText.draw(ctx, place, (float)(innerWidth - CardText.width(place)), 0.0F, com.jfant.specter.gui.theme.Pal.hudDim, true);
+      ctx.fill(0, 11, innerWidth, 12, com.jfant.specter.gui.theme.Pal.divider);
       int rowY = 15;
       if (checking) {
          CardText.draw(ctx, "Checking...", 0.0F, (float)rowY, -19648, true);
       } else if (rows.isEmpty()) {
-         CardText.draw(ctx, "None on this goliath", 0.0F, (float)rowY, -4149795, true);
+         CardText.draw(ctx, "None on this goliath", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
       } else {
          ClientPacketListener handler = this.mc.getConnection();
 
@@ -479,12 +479,12 @@ public class MediaBaseFinder extends Module {
             PlayerInfo entry = handler == null ? null : handler.getPlayerInfo(name);
             PlayerSkin skin = entry != null ? entry.getSkin() : DefaultPlayerSkin.getDefaultSkin();
             PlayerFaceExtractor.extractRenderState(ctx, skin, 0, rowY, 8, -1);
-            CardText.draw(ctx, CardText.fit(name, innerWidth - 8 - 4), 12.0F, (float)rowY, -1, true);
+            CardText.draw(ctx, CardText.fit(name, innerWidth - 8 - 4), 12.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudText, true);
             rowY += 12;
          }
 
          if (more > 0) {
-            CardText.draw(ctx, "+" + more + " more", 0.0F, (float)rowY, -4149795, true);
+            CardText.draw(ctx, "+" + more + " more", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
          }
       }
 

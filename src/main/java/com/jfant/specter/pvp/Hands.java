@@ -56,6 +56,22 @@ public final class Hands {
       }
    }
 
+   /** Hotbar slot with the highest score (ignoring scores below 0), or -1. */
+   public static int bestHotbar(java.util.function.ToDoubleFunction<ItemStack> score) {
+      if (SpecterCore.mc.player == null) return -1;
+      Inventory inventory = SpecterCore.mc.player.getInventory();
+      int best = -1;
+      double bestScore = -1.0;
+      for (int slot = 0; slot < Inventory.getSelectionSize(); slot++) {
+         double value = score.applyAsDouble(inventory.getItem(slot));
+         if (value > bestScore) {
+            bestScore = value;
+            best = slot;
+         }
+      }
+      return best;
+   }
+
    public static int count(Item item) {
       if (SpecterCore.mc.player == null) {
          return 0;
@@ -105,21 +121,33 @@ public final class Hands {
          : InteractionHand.MAIN_HAND;
    }
 
+   private static HitResult crosshairFor;
+   private static HitResult crosshairResult;
+   private static int crosshairTick = -1;
+
+   /** What the crosshair is on, looking through anything that is not a crystal. Re-picked at most once per tick. */
    public static HitResult crosshair() {
       HitResult hit = SpecterCore.mc.hitResult;
-      return hit instanceof EntityHitResult entityHit && !(entityHit.getEntity() instanceof EndCrystal) && SpecterCore.mc.player != null
-         ? SpecterCore.mc.player.pick(SpecterCore.mc.player.blockInteractionRange(), 1.0F, false)
-         : hit;
+      if (hit instanceof EntityHitResult entityHit && !(entityHit.getEntity() instanceof EndCrystal) && SpecterCore.mc.player != null) {
+         int tick = SpecterCore.mc.player.tickCount;
+         if (hit != crosshairFor || tick != crosshairTick) {
+            crosshairFor = hit;
+            crosshairTick = tick;
+            crosshairResult = SpecterCore.mc.player.pick(SpecterCore.mc.player.blockInteractionRange(), 1.0F, false);
+         }
+         return crosshairResult;
+      }
+      return hit;
    }
 
    public static boolean useOn(InteractionHand hand, BlockHitResult hit) {
       LocalPlayer player = SpecterCore.mc.player;
-      if (player != null && SpecterCore.mc.gameMode != null && !PvpLock.actedThisTick()) {
+      if (player != null && SpecterCore.mc.gameMode != null && !ActionClaim.actedThisTick()) {
          if (SpecterCore.mc.gameMode.useItemOn(player, hand, hit) instanceof Success success && success.swingSource() == SwingSource.PREDICTED) {
             player.swing(hand, player.getItemInHand(hand).getInteractAnimation(), false);
          }
 
-         PvpLock.claimTick();
+         ActionClaim.claimTick(ActionClaim.Priority.MACRO);
          return true;
       } else {
          return false;
@@ -128,12 +156,12 @@ public final class Hands {
 
    public static boolean use(InteractionHand hand) {
       LocalPlayer player = SpecterCore.mc.player;
-      if (player != null && SpecterCore.mc.gameMode != null && !PvpLock.actedThisTick()) {
+      if (player != null && SpecterCore.mc.gameMode != null && !ActionClaim.actedThisTick()) {
          if (SpecterCore.mc.gameMode.useItem(player, hand) instanceof Success success && success.swingSource() == SwingSource.PREDICTED) {
             player.swing(hand, player.getItemInHand(hand).getInteractAnimation(), false);
          }
 
-         PvpLock.claimTick();
+         ActionClaim.claimTick(ActionClaim.Priority.MACRO);
          return true;
       } else {
          return false;
@@ -142,10 +170,10 @@ public final class Hands {
 
    public static boolean attack(Entity target) {
       LocalPlayer player = SpecterCore.mc.player;
-      if (player != null && SpecterCore.mc.gameMode != null && target != null && !target.isRemoved() && !PvpLock.actedThisTick()) {
+      if (player != null && SpecterCore.mc.gameMode != null && target != null && !target.isRemoved() && !ActionClaim.actedThisTick()) {
          SpecterCore.mc.gameMode.attack(player, target);
          player.swing(InteractionHand.MAIN_HAND, player.getItemInHand(InteractionHand.MAIN_HAND).getAttackAnimation(), false);
-         PvpLock.claimTick();
+         ActionClaim.claimTick(ActionClaim.Priority.MACRO);
          return true;
       } else {
          return false;

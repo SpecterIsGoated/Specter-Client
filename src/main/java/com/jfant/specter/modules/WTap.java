@@ -17,7 +17,6 @@ import net.minecraft.world.entity.LivingEntity;
 
 public class WTap extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
    private final Setting<WTap.Mode> mode = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("mode"))
@@ -45,9 +44,13 @@ public class WTap extends Module {
             .sliderRange(0.0, 100.0)
             .build()
       );
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(new BoolSetting.Builder().name("debug").description("Say in chat (only you see it) each tap and why a hit got none.").defaultValue(false).build());
    private int remaining;
+   private boolean wasSprinting;
+
+   // switch-back and debug are on the shared Combat page now
+   {
+      this.settings.removed("debug");
+   }
 
    public WTap() {
       super(SpecterClientAddon.PVP, "w-tap", "After each sprint hit, lets go of W (or taps S) for a tick so your next hit is a sprint hit again.");
@@ -67,18 +70,19 @@ public class WTap extends Module {
       if (this.mc.player != null && event.entity instanceof LivingEntity) {
          if (this.mc.player.isSprinting() && !(this.mc.player.getAttackStrengthScale(0.5F) <= 0.9F) && Input.isPressed(this.mc.options.keyUp)) {
             if (!Pace.chance(this.chance.get())) {
-               if (this.debug.get()) {
+               if (CombatSettings.debug()) {
                   this.info("No tap: chance.", new Object[0]);
                }
             } else {
+               this.wasSprinting = true;
                this.remaining = this.hold.get();
                this.release();
-               if (this.debug.get()) {
+               if (CombatSettings.debug()) {
                   this.info("Tap for %d tick%s.", new Object[]{this.remaining, this.remaining == 1 ? "" : "s"});
                }
             }
          } else {
-            if (this.debug.get()) {
+            if (CombatSettings.debug()) {
                this.info("No tap: not a full sprint hit with forward held.", new Object[0]);
             }
          }
@@ -94,6 +98,12 @@ public class WTap extends Module {
          } else {
             this.remaining = 0;
             this.restore();
+            // players who start a sprint by tapping W twice would lose it with the tap: give it back
+            if (this.wasSprinting && this.mc.player != null && this.mc.gui.screen() == null && Input.isPressed(this.mc.options.keyUp) && !this.mc.player.isUsingItem()) {
+               this.mc.player.setSprinting(true);
+            }
+
+            this.wasSprinting = false;
          }
       }
    }

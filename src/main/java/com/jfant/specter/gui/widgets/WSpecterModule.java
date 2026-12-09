@@ -13,13 +13,13 @@ import com.jfant.specter.gui.Glass;
 import net.minecraft.util.Mth;
 
 public class WSpecterModule extends WPressable implements MeteorWidget {
-   private static final Color WASH = new Color(255, 110, 199, 70);
-   private static final Color WASH_END = new Color(255, 110, 199, 0);
-   private static final Color HOVER = new Color(200, 160, 245, 40);
-   private static final Color HOVER_END = new Color(200, 160, 245, 8);
-   private static final Color GLOW = new Color(255, 110, 199, 60);
-   private static final Color OFF_TEXT = new Color(214, 200, 236, 255);
-   private static final Color ON_TEXT = new Color(255, 255, 255, 255);
+   private static final Color WASH = Glass.WASH;
+   private static final Color WASH_END = Glass.WASH_END;
+   private static final Color HOVER = Glass.HOVER;
+   private static final Color HOVER_END = Glass.HOVER_END;
+   private static final Color GLOW = Glass.GLOW;
+   private static final Color OFF_TEXT = Glass.OFF_TEXT;
+   private static final Color ON_TEXT = Glass.ON_TEXT;
    private final Module module;
    private final String title;
    private double titleWidth;

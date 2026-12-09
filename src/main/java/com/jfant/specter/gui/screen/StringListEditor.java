@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.settings.StringListSetting;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -40,7 +41,7 @@ final class StringListEditor extends Editor {
       int origin = regionTop - this.scroll.offset();
       ctx.enableScissor(this.x, regionTop, this.x + this.w, regionTop + regionHeight);
       if (entries.isEmpty()) {
-         Ui.text(ctx, "nothing yet", this.x + 8, origin + 5, -4149795);
+         Ui.text(ctx, "nothing yet", this.x + 8, origin + 5, Pal.textDim);
       }
 
       for (int i = 0; i < entries.size(); i++) {
@@ -49,9 +50,9 @@ final class StringListEditor extends Editor {
             boolean overRegion = Ui.in(mx, my, this.x, regionTop, this.w, regionHeight);
             boolean hover = overRegion && Ui.in(mx, my, this.x + 6, ry, this.w - 16, 18);
             Ui.box(ctx, this.x + 6, ry, this.w - 16, 18, hover);
-            Ui.text(ctx, Ui.fit(entries.get(i), this.w - 16 - 30), this.x + 12, Ui.textY(ry, 18), -1);
+            Ui.text(ctx, Ui.fit(entries.get(i), this.w - 16 - 30), this.x + 12, Ui.textY(ry, 18), Pal.textStrong);
             boolean overX = overRegion && Ui.in(mx, my, this.x + this.w - 10 - 18, ry, 18, 18);
-            Ui.textCentered(ctx, "x", this.x + this.w - 10 - 9, Ui.textY(ry, 18), overX ? -37177 : -4149795);
+            Ui.textCentered(ctx, "x", this.x + this.w - 10 - 9, Ui.textY(ry, 18), overX ? Pal.accent : Pal.textDim);
          }
       }
 

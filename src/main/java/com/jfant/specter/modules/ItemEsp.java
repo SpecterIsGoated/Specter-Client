@@ -1,6 +1,7 @@
 package com.jfant.specter.modules;
 
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.renderer.ShapeMode;
 import com.jfant.specter.core.settings.BoolSetting;
@@ -18,8 +19,11 @@ import com.jfant.specter.core.utils.render.color.Color;
 import com.jfant.specter.core.utils.render.color.SettingColor;
 import com.jfant.specter.cosmetic.Draw3D;
 import com.jfant.specter.cosmetic.Fx;
+import com.jfant.specter.render.EntityIndex;
 import com.jfant.specter.render.ItemTargets;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -41,12 +45,13 @@ public class ItemEsp extends Module {
       Both
    }
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgPresets = this.settings.createGroup("Presets");
-   private final SettingGroup sgColors = this.settings.createGroup("Colours");
-   private final Setting<Mode> mode = this.sgGeneral.add(new EnumSetting.Builder<Mode>().name("highlight").description("How items are marked.").defaultValue(Mode.Both).build());
+   private final SettingGroup sgGeneral = this.settings.createGroup("Look");
+   private final SettingGroup sgPresets = this.settings.createGroup("Kinds", false);
+   private final SettingGroup sgColors = this.settings.createGroup("Colours", false);
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
+   private final Setting<Mode> mode = this.sgGeneral.add(new EnumSetting.Builder<Mode>().name("style").description("How items are marked.").defaultValue(Mode.Both).build());
    private final Setting<Boolean> tracers = this.sgGeneral.add(new BoolSetting.Builder().name("tracers").description("A line from your crosshair to each item.").defaultValue(true).build());
-   private final Setting<Double> tracerWidth = this.sgGeneral
+   private final Setting<Double> tracerWidth = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("tracer-thickness")
@@ -61,7 +66,7 @@ public class ItemEsp extends Module {
       .add(new IntSetting.Builder().name("render-distance").description("Only items within this many blocks.").defaultValue(96).range(8, 512).sliderRange(16, 256).build());
    private final Setting<Boolean> allItems = this.sgGeneral
       .add(new BoolSetting.Builder().name("all-items").description("Also mark every other dropped item (in the Other colour).").defaultValue(false).build());
-   private final Setting<Double> glowStrength = this.sgGeneral
+   private final Setting<Double> glowStrength = this.sgAdvanced
       .add(new DoubleSetting.Builder().name("glow").description("Glow strength.").defaultValue(1.0).range(0.1, 2.5).sliderRange(0.1, 2.0).build());
 
    private final Setting<Boolean> netherite = this.preset("netherite", "Netherite gear, ingots, scrap and ancient debris.");
@@ -71,8 +76,8 @@ public class ItemEsp extends Module {
    private final Setting<Boolean> shulkers = this.preset("shulker-boxes", "Shulker boxes of every colour.");
    private final Setting<Boolean> armor = this.preset("armor", "Any armour piece.");
    private final Setting<Boolean> weapons = this.preset("weapons", "Swords, axes, spears, maces, tridents, bows and crossbows.");
-   private final Setting<List<Item>> custom = this.sgPresets
-      .add(new ItemListSetting.Builder().name("custom-items").description("Your own items to mark (in the Custom colour).").defaultValue().build());
+   private final Setting<List<Item>> custom = this.sgGeneral
+      .add(new ItemListSetting.Builder().name("custom-items").description("Your own items to mark (in the Custom colour).").defaultValue().onChanged(l -> this.customSrc = null).build());
 
    private final Setting<SettingColor> cNetherite = this.color("netherite-colour", ItemTargets.Category.Netherite);
    private final Setting<SettingColor> cElytra = this.color("elytra-colour", ItemTargets.Category.Elytra);
@@ -84,8 +89,20 @@ public class ItemEsp extends Module {
    private final Setting<SettingColor> cCustom = this.color("custom-colour", ItemTargets.Category.Custom);
    private final Setting<SettingColor> cOther = this.color("other-colour", ItemTargets.Category.Other);
 
+   // O(1) lookup for the custom list, rebuilt when the list object or its size changes
+   private Set<Item> customSet = new HashSet<>();
+   private List<Item> customSrc;
+   private int customSize = -1;
+
    private final Color side = new Color();
    private final Color line = new Color();
+
+   // saved-key migration (see Settings.alias)
+   {
+      this.settings.alias("highlight", "style");
+   }
+
+   private final EspStyle espStyle = new EspStyle(this.sgAdvanced);
 
    public ItemEsp() {
       super(SpecterClientAddon.ESP, "item-esp", "Highlights valuable dropped items through walls with boxes, glow and tracers, coloured by kind (netherite, elytras, totems, diamonds, shulkers, armour, weapons, your own list).");
@@ -103,7 +120,13 @@ public class ItemEsp extends Module {
 
    /** The colour an item is marked with, or 0 when it is not marked. Shared with Item Nametags. */
    public int colorOf(ItemStack stack) {
-      if (this.custom.get().contains(stack.getItem())) return this.cCustom.get().getPacked() | 0xFF000000;
+      List<Item> list = this.custom.get();
+      if (list != this.customSrc || list.size() != this.customSize) {
+         this.customSet = new HashSet<>(list);
+         this.customSrc = list;
+         this.customSize = list.size();
+      }
+      if (!this.customSet.isEmpty() && this.customSet.contains(stack.getItem())) return this.cCustom.get().getPacked() | 0xFF000000;
       ItemTargets.Category category = ItemTargets.categorize(stack);
       Setting<SettingColor> c = switch (category) {
          case Netherite -> this.netherite.get() ? this.cNetherite : null;
@@ -119,6 +142,11 @@ public class ItemEsp extends Module {
       return c == null ? 0 : c.get().getPacked() | 0xFF000000;
    }
 
+   /** Blocks within which items are drawn; Item Nametags use half of it. */
+   public int renderDistance() {
+      return this.range.get();
+   }
+
    public static ItemEsp active() {
       ItemEsp esp = Modules.get().get(ItemEsp.class);
       return esp != null && esp.isActive() ? esp : null;
@@ -132,8 +160,9 @@ public class ItemEsp extends Module {
       boolean box = this.mode.get() != Mode.Glow, glow = this.mode.get() != Mode.Box;
       float g = this.glowStrength.get().floatValue();
       Vec3 from = RenderUtils.center;
-      for (Entity entity : this.mc.level.entitiesForRendering()) {
-         if (!(entity instanceof ItemEntity item) || entity.distanceToSqr(this.mc.player) > maxSq) continue;
+      for (ItemEntity item : EntityIndex.items(this.mc)) {
+         Entity entity = item;
+         if (entity.isRemoved() || entity.distanceToSqr(this.mc.player) > maxSq) continue;
          int argb = this.colorOf(item.getItem());
          if (argb == 0) continue;
          double x = Mth.lerp(event.tickDelta, entity.xo, entity.getX());
@@ -143,7 +172,8 @@ public class ItemEsp extends Module {
             AABB bb = entity.getBoundingBox().move(x - entity.getX(), y - entity.getY(), z - entity.getZ()).inflate(0.05);
             this.side.set(argb >> 16 & 255, argb >> 8 & 255, argb & 255, 45);
             this.line.set(argb >> 16 & 255, argb >> 8 & 255, argb & 255, 230);
-            event.renderer.box(bb, this.side, this.line, ShapeMode.Both, 0);
+            this.espStyle.colours(this.side, this.line, entity.distanceToSqr(this.mc.player));
+            event.renderer.box(bb, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
          }
          if (glow) {
             double r = 0.45 * (0.7 + g * 0.5);

@@ -116,7 +116,9 @@ public class SkyLyrics extends Module {
    private static final Identifier SOLID_DEPTH = Identifier.fromNamespaceAndPath("specter-client", "sky_lyrics/solid_depth");
    private static final long SEEK_BACK_MS = 2500L;
    private static SkyLyrics instance;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Placement");
+   private final SettingGroup sgLook = this.settings.createGroup("Look");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<SkyLyrics.Placement> placement = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("placement"))
@@ -148,7 +150,7 @@ public class SkyLyrics extends Module {
             .visible(() -> this.placement.get() == SkyLyrics.Placement.FollowView)
             .build()
       );
-   private final Setting<Integer> offset = this.sgGeneral
+   private final Setting<Integer> offset = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("timing-offset")
@@ -158,7 +160,7 @@ public class SkyLyrics extends Module {
             .sliderRange(-1500, 1500)
             .build()
       );
-   private final Setting<Boolean> wordTiming = this.sgGeneral
+   private final Setting<Boolean> wordTiming = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("netease-word-timing")
@@ -179,7 +181,7 @@ public class SkyLyrics extends Module {
             .sliderRange(0, 60)
             .build()
       );
-   private final Setting<Double> size = this.sgGeneral
+   private final Setting<Double> size = this.sgLook
       .add(
          new DoubleSetting.Builder()
             .name("size")
@@ -190,7 +192,7 @@ public class SkyLyrics extends Module {
             .onChanged(v -> this.stale = true)
             .build()
       );
-   private final Setting<SettingColor> color = this.sgGeneral
+   private final Setting<SettingColor> color = this.sgLook
       .add(
          new ColorSetting.Builder()
             .name("color")
@@ -199,7 +201,7 @@ public class SkyLyrics extends Module {
             .onChanged(v -> this.stale = true)
             .build()
       );
-   private final Setting<Boolean> glow = this.sgGeneral
+   private final Setting<Boolean> glow = this.sgLook
       .add(
          new BoolSetting.Builder()
             .name("glow")
@@ -208,7 +210,7 @@ public class SkyLyrics extends Module {
             .onChanged(v -> this.stale = true)
             .build()
       );
-   private final Setting<Boolean> hideWhenPaused = this.sgGeneral
+   private final Setting<Boolean> hideWhenPaused = this.sgLook
       .add(new BoolSetting.Builder().name("hide-when-paused").description("Fade the words out while Spotify is paused.").defaultValue(true).build());
    private SpotifyAPI api;
    private volatile Track track;

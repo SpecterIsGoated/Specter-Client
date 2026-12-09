@@ -12,7 +12,8 @@ import com.jfant.specter.util.Trigger;
 import meteordevelopment.orbit.EventHandler;
 
 public class RenderReset extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Cycle");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Trigger trigger = new Trigger(this.sgGeneral, "reloads the chunks", -1);
    private final Setting<Integer> lowDistance = this.sgGeneral
       .add(
@@ -43,7 +44,7 @@ public class RenderReset extends Module {
             .visible(() -> !this.useCurrent.get())
             .build()
       );
-   private final Setting<Integer> holdTicks = this.sgGeneral
+   private final Setting<Integer> holdTicks = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("hold-ticks")

@@ -2,6 +2,7 @@ package com.jfant.specter.render;
 
 import com.jfant.specter.core.renderer.Renderer3D;
 import com.jfant.specter.cosmetic.Draw3D;
+import java.util.IdentityHashMap;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
@@ -41,9 +42,22 @@ public final class ItemTargets {
    private ItemTargets() {
    }
 
+   // Item -> category for stacks that carry no component edits (nearly all drops). Client thread only.
+   private static final IdentityHashMap<Item, Category> CACHE = new IdentityHashMap<>();
+
    /** The most specific preset an item falls in (a netherite sword is Netherite, not Weapon). */
    public static Category categorize(ItemStack stack) {
       Item item = stack.getItem();
+      if (!stack.getComponentsPatch().isEmpty()) return compute(stack, item);
+      Category cached = CACHE.get(item);
+      if (cached == null) {
+         cached = compute(stack, item);
+         CACHE.put(item, cached);
+      }
+      return cached;
+   }
+
+   private static Category compute(ItemStack stack, Item item) {
       if (item == Items.ELYTRA) return Category.Elytra;
       if (item == Items.TOTEM_OF_UNDYING) return Category.Totem;
       if (item instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock) return Category.Shulker;

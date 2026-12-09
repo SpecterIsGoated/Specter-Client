@@ -19,6 +19,10 @@ import net.minecraft.world.item.Items;
 
 public class TotemCounter extends Module {
    static final int WIDTH = 100;
+   private static ItemStack totemStack;
+   private int countedAt = -1;
+   private int totems;
+   private String totemText = "0";
    private final SettingGroup sgPosition = this.settings.createGroup("Position");
    private final CardSpot spot = new CardSpot(this, this.sgPosition, Corner.BottomCenter, -123 - PvpCard.startWidth(100) / 2, 2);
    private final Setting<Double> scale = this.sgPosition
@@ -46,17 +50,25 @@ public class TotemCounter extends Module {
    private void draw(GuiGraphicsExtractor ctx) {
       int inner = 90;
       PvpCard.begin(ctx, this.spot, this.scale.get(), 100, 33);
-      CardText.draw(ctx, "You", 0.0F, 0.0F, -1065473, true);
+      CardText.draw(ctx, "You", 0.0F, 0.0F, PvpCard.label(), true);
       PvpCard.healthText(ctx, this.mc.player, inner, 0);
       PvpCard.bar(ctx, 0, 12, inner, this.mc.player);
       int y = 21;
-      int totems = Hands.count(Items.TOTEM_OF_UNDYING);
-      PvpCard.item(ctx, new ItemStack(Items.TOTEM_OF_UNDYING), 0, y);
-      CardText.draw(ctx, String.valueOf(totems), 11.0F, (float)y, totems == 0 ? -43691 : (totems <= 2 ? -22016 : -1), true);
+      int tick = this.mc.player.tickCount;
+      if (tick != this.countedAt) {
+         this.countedAt = tick;
+         this.totems = Hands.count(Items.TOTEM_OF_UNDYING);
+         this.totemText = String.valueOf(this.totems);
+      }
+
+      int totems = this.totems;
+      if (totemStack == null) totemStack = new ItemStack(Items.TOTEM_OF_UNDYING);
+      PvpCard.item(ctx, totemStack, 0, y);
+      CardText.draw(ctx, this.totemText, 11.0F, (float)y, totems == 0 ? PvpCard.alarm() : (totems <= 2 ? PvpCard.warn() : PvpCard.text()), true);
       boolean offhand = this.mc.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
       HumanTotem humanTotem = Modules.get().get(HumanTotem.class);
       String status = humanTotem != null && humanTotem.isActive() ? humanTotem.statusText() : (offhand ? "Offhand" : "No offhand");
-      CardText.draw(ctx, status, (float)(inner - CardText.width(status)), (float)y, offhand ? -9705867 : -22016, true);
+      CardText.draw(ctx, status, (float)(inner - CardText.width(status)), (float)y, offhand ? PvpCard.good() : PvpCard.warn(), true);
       PvpCard.end(ctx);
    }
 }

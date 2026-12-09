@@ -29,6 +29,7 @@ public class Fly extends Module implements MoveHooks.Adjuster {
    private final SettingGroup sgSpeed = this.settings.createGroup("Speed");
    private final SettingGroup sgActivation = this.settings.createGroup("Activation");
    private final SettingGroup sgAntiKick = this.settings.createGroup("Anti-Kick");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Fly.Mode> mode = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("mode"))
@@ -76,7 +77,7 @@ public class Fly extends Module implements MoveHooks.Adjuster {
             .decimalPlaces(1)
             .build()
       );
-   private final Setting<Double> sprintMultiplier = this.sgSpeed
+   private final Setting<Double> sprintMultiplier = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("sprint-multiplier")
@@ -87,7 +88,7 @@ public class Fly extends Module implements MoveHooks.Adjuster {
             .decimalPlaces(2)
             .build()
       );
-   private final Setting<Double> acceleration = this.sgSpeed
+   private final Setting<Double> acceleration = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("acceleration")
@@ -99,7 +100,7 @@ public class Fly extends Module implements MoveHooks.Adjuster {
             .visible(() -> this.mode.get() == Fly.Mode.Velocity)
             .build()
       );
-   private final Setting<Double> deceleration = this.sgSpeed
+   private final Setting<Double> deceleration = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("deceleration")
@@ -165,7 +166,7 @@ public class Fly extends Module implements MoveHooks.Adjuster {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Integer> antiKickInterval = this.sgAntiKick
+   private final Setting<Integer> antiKickInterval = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("interval")
@@ -176,7 +177,7 @@ public class Fly extends Module implements MoveHooks.Adjuster {
             .visible(this.antiKick::get)
             .build()
       );
-   private final Setting<Double> antiKickAmount = this.sgAntiKick
+   private final Setting<Double> antiKickAmount = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("amount")

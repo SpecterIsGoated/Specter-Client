@@ -56,7 +56,9 @@ public class AngelWings extends Module {
    private static final int SECONDARIES = 10;
    private static final int COVERTS = 9;
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Wings");
+   private final SettingGroup sgFx = this.settings.createGroup("Effects");
+   private final SettingGroup sgColour = this.settings.createGroup("Colour");
    private final Setting<Kind> kind = this.sgGeneral.add(new EnumSetting.Builder<Kind>().name("wings").description("Which wings.").defaultValue(Kind.Angel).build());
    private final Setting<When> when = this.sgGeneral
       .add(
@@ -70,13 +72,13 @@ public class AngelWings extends Module {
       .add(new DoubleSetting.Builder().name("size").description("Wing size.").defaultValue(1.0).range(0.5, 1.8).sliderRange(0.5, 1.6).build());
    private final Setting<Double> flapSpeed = this.sgGeneral
       .add(new DoubleSetting.Builder().name("flap-speed").description("How fast they beat.").defaultValue(1.0).range(0.3, 2.5).sliderRange(0.3, 2.0).build());
-   private final Setting<Double> glow = this.sgGeneral
+   private final Setting<Double> glow = this.sgFx
       .add(new DoubleSetting.Builder().name("glow").description("Soft light (Angel) / ember edge (Fallen). 0 for none.").defaultValue(1.0).range(0.0, 2.0).sliderRange(0.0, 2.0).build());
-   private final Setting<Boolean> particles = this.sgGeneral
+   private final Setting<Boolean> particles = this.sgFx
       .add(new BoolSetting.Builder().name("particles").description("Light motes (Angel) or dark ash (Fallen) drifting off the wings.").defaultValue(true).build());
-   private final Setting<Boolean> customColor = this.sgGeneral
+   private final Setting<Boolean> customColor = this.sgColour
       .add(new BoolSetting.Builder().name("custom-colour").description("Tint the feathers your own colour.").defaultValue(false).build());
-   private final Setting<SettingColor> color = this.sgGeneral
+   private final Setting<SettingColor> color = this.sgColour
       .add(
          new ColorSetting.Builder()
             .name("feather-colour")

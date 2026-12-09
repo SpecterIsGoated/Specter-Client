@@ -18,7 +18,6 @@ import net.minecraft.world.phys.Vec3;
 public class JumpReset extends Module {
    private static final double MIN_PUSH = 0.1;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
    private final Setting<Double> chance = this.sgGeneral
       .add(
          new DoubleSetting.Builder()
@@ -29,16 +28,13 @@ public class JumpReset extends Module {
             .sliderRange(0.0, 100.0)
             .build()
       );
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(
-         new BoolSetting.Builder()
-            .name("debug")
-            .description("Say in chat (only you see it) each knockback, and whether it was jumped.")
-            .defaultValue(false)
-            .build()
-      );
    private boolean pending;
    private boolean pressed;
+
+   // switch-back and debug are on the shared Combat page now
+   {
+      this.settings.removed("debug");
+   }
 
    public JumpReset() {
       super(SpecterClientAddon.PVP, "jump-reset", "Jumps on the tick after a hit knocks you back, the way players jump-reset by hand, to take less knockback.");
@@ -60,7 +56,8 @@ public class JumpReset extends Module {
          if (!(velocity.y <= 0.0) && !(Math.hypot(velocity.x, velocity.z) < 0.1)) {
             int id = packet.id();
             this.mc.execute(() -> {
-               if (this.mc.player != null && this.mc.player.getId() == id) {
+               // only a hit counts: a wind charge, a pearl or a rod pull leaves no hurt flash
+               if (this.mc.player != null && this.mc.player.getId() == id && this.mc.player.hurtTime > 0) {
                   this.pending = true;
                }
             });
@@ -88,18 +85,18 @@ public class JumpReset extends Module {
                && !player.isPassenger()
                && !player.isFallFlying()) {
                if (!Pace.chance(this.chance.get())) {
-                  if (this.debug.get()) {
+                  if (CombatSettings.debug()) {
                      this.info("Knockback, no jump: chance.", new Object[0]);
                   }
                } else {
                   this.mc.options.keyJump.setDown(true);
                   this.pressed = true;
-                  if (this.debug.get()) {
+                  if (CombatSettings.debug()) {
                      this.info("Knockback: jumped.", new Object[0]);
                   }
                }
             } else {
-               if (this.debug.get()) {
+               if (CombatSettings.debug()) {
                   this.info("Knockback, no jump: not sprinting forward on the ground.", new Object[0]);
                }
             }

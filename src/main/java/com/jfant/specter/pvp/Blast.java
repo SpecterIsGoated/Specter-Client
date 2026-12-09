@@ -19,7 +19,19 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 public final class Blast {
+   // One answer per (target, spot, power, swap) per game tick: the previews ask for the same blast several times a tick
+   private record Key(int target, double x, double y, double z, float power, long swapPos, BlockState swapState, int boxHash) {
+   }
+
+   private static final java.util.HashMap<Key, Float> CACHE = new java.util.HashMap<>();
+   private static int cacheTick = -1;
+
    private Blast() {
+   }
+
+   public static void clearCache() {
+      CACHE.clear();
+      cacheTick = -1;
    }
 
    public static Vec3 crystalAt(BlockPos base) {
@@ -43,6 +55,22 @@ public final class Blast {
    }
 
    public static float damage(LivingEntity target, Vec3 at, float power, @Nullable BlockPos swapPos, @Nullable BlockState swapState) {
+      if (target == null || SpecterCore.mc.level == null || SpecterCore.mc.player == null) return 0.0F;
+      int tick = SpecterCore.mc.player.tickCount;
+      if (tick != cacheTick) {
+         CACHE.clear();
+         cacheTick = tick;
+      }
+      Key key = new Key(target.getId(), at.x, at.y, at.z, power, swapPos == null ? Long.MIN_VALUE : swapPos.asLong(), swapState, target.getBoundingBox().hashCode());
+      Float known = CACHE.get(key);
+      if (known != null) return known;
+      float value = compute(target, at, power, swapPos, swapState);
+      if (CACHE.size() > 256) CACHE.clear();
+      CACHE.put(key, value);
+      return value;
+   }
+
+   private static float compute(LivingEntity target, Vec3 at, float power, @Nullable BlockPos swapPos, @Nullable BlockState swapState) {
       if (target != null && SpecterCore.mc.level != null) {
          if (!(target instanceof Player player && (player.isCreative() || player.isSpectator()))) {
             double distance = Math.sqrt(target.distanceToSqr(at));
@@ -90,13 +118,60 @@ public final class Blast {
       }
    }
 
+   /**
+    * Whether anything solid stands between the sample point and the blast. The same walk through the blocks as
+    * BlockGetter.traverseBlocks, written out so a sample ray allocates nothing (the vanilla call builds two lambdas and
+    * a result for every one of the ~45 rays a blast preview casts).
+    */
    private static boolean blocked(Level world, Vec3 from, Vec3 to, @Nullable BlockPos swapPos, @Nullable BlockState swapState) {
-      Boolean hit = BlockGetter.traverseBlocks(from, to, null, (context, pos) -> {
-         BlockState state = swapPos != null && pos.equals(swapPos) ? swapState : world.getBlockState(pos);
-         VoxelShape shape = state.getCollisionShape(world, pos);
-         BlockHitResult result = shape.clip(from, to, pos);
-         return result == null ? null : Boolean.TRUE;
-      }, context -> Boolean.FALSE);
-      return hit != null && hit;
+      if (from.equals(to)) return false;
+      double endX = Mth.lerp(-1.0E-7, to.x, from.x);
+      double endY = Mth.lerp(-1.0E-7, to.y, from.y);
+      double endZ = Mth.lerp(-1.0E-7, to.z, from.z);
+      double startX = Mth.lerp(-1.0E-7, from.x, to.x);
+      double startY = Mth.lerp(-1.0E-7, from.y, to.y);
+      double startZ = Mth.lerp(-1.0E-7, from.z, to.z);
+      int x = Mth.floor(startX);
+      int y = Mth.floor(startY);
+      int z = Mth.floor(startZ);
+      BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(x, y, z);
+      if (hits(world, pos, from, to, swapPos, swapState)) return true;
+      double dx = endX - startX;
+      double dy = endY - startY;
+      double dz = endZ - startZ;
+      int sx = Mth.sign(dx);
+      int sy = Mth.sign(dy);
+      int sz = Mth.sign(dz);
+      double stepX = sx == 0 ? Double.MAX_VALUE : sx / dx;
+      double stepY = sy == 0 ? Double.MAX_VALUE : sy / dy;
+      double stepZ = sz == 0 ? Double.MAX_VALUE : sz / dz;
+      double tx = stepX * (sx > 0 ? 1.0 - Mth.frac(startX) : Mth.frac(startX));
+      double ty = stepY * (sy > 0 ? 1.0 - Mth.frac(startY) : Mth.frac(startY));
+      double tz = stepZ * (sz > 0 ? 1.0 - Mth.frac(startZ) : Mth.frac(startZ));
+      while (tx <= 1.0 || ty <= 1.0 || tz <= 1.0) {
+         if (tx < ty) {
+            if (tx < tz) {
+               x += sx;
+               tx += stepX;
+            } else {
+               z += sz;
+               tz += stepZ;
+            }
+         } else if (ty < tz) {
+            y += sy;
+            ty += stepY;
+         } else {
+            z += sz;
+            tz += stepZ;
+         }
+         if (hits(world, pos.set(x, y, z), from, to, swapPos, swapState)) return true;
+      }
+      return false;
+   }
+
+   private static boolean hits(Level world, BlockPos pos, Vec3 from, Vec3 to, @Nullable BlockPos swapPos, @Nullable BlockState swapState) {
+      BlockState state = swapPos != null && pos.equals(swapPos) ? swapState : world.getBlockState(pos);
+      VoxelShape shape = state.getCollisionShape(world, pos);
+      return shape.clip(from, to, pos) != null;
    }
 }

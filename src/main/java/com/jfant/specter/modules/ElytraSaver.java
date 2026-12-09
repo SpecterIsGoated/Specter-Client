@@ -5,7 +5,7 @@ import com.jfant.specter.auto.inv.InvJob;
 import com.jfant.specter.auto.inv.InvSync;
 import com.jfant.specter.auto.inv.InvTiming;
 import com.jfant.specter.pvp.Hands;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import com.jfant.specter.pvp.SlotReturn;
 import net.minecraft.world.InteractionHand;
 import com.jfant.specter.core.events.render.Render2DEvent;
@@ -51,6 +51,7 @@ import org.joml.Vector3d;
 public class ElytraSaver extends Module {
    private final SettingGroup sgWarning = this.settings.createGroup("Low Durability");
    private final SettingGroup sgCrash = this.settings.createGroup("Crash Guard");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> warn = this.sgWarning
       .add(new BoolSetting.Builder().name("warning").description("Show the warning in the sky when your elytra is nearly broken.").defaultValue(true).build());
    private final Setting<Integer> threshold = this.sgWarning
@@ -92,7 +93,7 @@ public class ElytraSaver extends Module {
             .visible(this.crashGuard::get)
             .build()
       );
-   private final Setting<Boolean> openInventory = this.sgCrash
+   private final Setting<Boolean> openInventory = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("open-inventory")
@@ -101,7 +102,7 @@ public class ElytraSaver extends Module {
             .visible(this.crashGuard::get)
             .build()
       );
-   private final Setting<Integer> hotbarSlot = this.sgCrash
+   private final Setting<Integer> hotbarSlot = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("hotbar-slot")
@@ -112,7 +113,7 @@ public class ElytraSaver extends Module {
             .visible(this.crashGuard::get)
             .build()
       );
-   private final Setting<Integer> delay = this.sgCrash
+   private final Setting<Integer> delay = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("swap-delay")
@@ -123,36 +124,17 @@ public class ElytraSaver extends Module {
             .visible(this.crashGuard::get)
             .build()
       );
-   private final Setting<Boolean> randomize = this.sgCrash
-      .add(
-         new BoolSetting.Builder()
-            .name("randomize-timings")
-            .description("Draw every wait fresh around swap-delay, never the same twice in a row (like Human Totem).")
-            .defaultValue(true)
-            .visible(this.crashGuard::get)
-            .build()
-      );
-   private final Setting<Integer> variation = this.sgCrash
+   private final Setting<Integer> variation = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("timing-variation")
-            .description("How far each wait may stray from swap-delay, in percent.")
+            .description("How far each wait may stray from swap-delay, drawn fresh every time, in percent. 0 = every wait is exactly swap-delay.")
             .defaultValue(35)
             .range(0, 60)
             .sliderRange(0, 60)
-            .visible(() -> this.crashGuard.get() && this.randomize.get())
-            .build()
-      );
-   private final Setting<Boolean> switchBack = this.sgCrash
-      .add(
-         new BoolSetting.Builder()
-            .name("switch-back")
-            .description("Go back to the hotbar slot you had once the swap is done.")
-            .defaultValue(true)
             .visible(this.crashGuard::get)
             .build()
       );
-
    /** The human swap: move to the hotbar (if needed), pick the slot, right-click it on, confirm, switch back. */
    private enum Step {
       IDLE,
@@ -181,6 +163,13 @@ public class ElytraSaver extends Module {
    private String lastAction = "";
    private final Vector3d anchor = new Vector3d();
    private float anchorYaw;
+
+   {
+      this.settings.removed("switch-back");
+      this.settings.legacy("randomize-timings", tag -> {
+         if (!tag.getBooleanOr("value", true)) this.variation.set(0);
+      });
+   }
 
    public ElytraSaver() {
       super(SpecterClientAddon.TOOLS, "elytra-saver", "Warns in the sky when your elytra is almost broken, and swaps a chestplate on when you are about to fly into a wall.");
@@ -225,7 +214,7 @@ public class ElytraSaver extends Module {
       }
 
       if (!this.crashGuard.get()) return;
-      this.timing.configure(this.randomize.get(), this.variation.get());
+      this.timing.configure(this.variation.get() > 0, this.variation.get());
       if (this.step != Step.IDLE) {
          this.runStep();
          return;
@@ -294,7 +283,7 @@ public class ElytraSaver extends Module {
 
    /** Roughly how many ticks the human swap takes from now: the crash look-ahead is stretched by this much. */
    private double leadTicks() {
-      double d = this.delay.get() * (this.randomize.get() ? 1.0 + this.variation.get() / 100.0 : 1.0);
+      double d = this.delay.get() * (this.variation.get() > 0 ? 1.0 + this.variation.get() / 100.0 : 1.0);
       int best = this.bestChestplate();
       boolean inHotbar = best >= 0 && Inventory.isHotbarSlot(best);
       double ms = inHotbar ? d * 2.0 : d * (this.openInventory.get() ? 4.0 : 2.5) + 60.0;
@@ -403,7 +392,7 @@ public class ElytraSaver extends Module {
                this.finish(false);
                return;
             }
-            if (!PvpLock.acquire(this)) return;
+            if (!ActionClaim.acquire(this)) return;
             this.slots.take(this.useSlot);
             this.step = Step.USE;
             this.stepAt = this.wait(0.8);
@@ -445,8 +434,8 @@ public class ElytraSaver extends Module {
 
    /** Ends the swap: back to your slot (if wanted) and the hands free for other modules. */
    private void finish(boolean back) {
-      this.slots.restore(back && this.switchBack.get());
-      PvpLock.release(this);
+      this.slots.restore(back && CombatSettings.switchBack());
+      ActionClaim.release(this);
       this.step = Step.IDLE;
       this.useSlot = -1;
    }

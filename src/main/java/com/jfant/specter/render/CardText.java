@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jfant.specter.SpecterClientAddon;
 import com.jfant.specter.core.SpecterCore;
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.systems.config.Config;
 import com.mojang.blaze3d.platform.NativeImage;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
@@ -47,14 +48,40 @@ public final class CardText {
    private static final IntArrayList codePoints = new IntArrayList();
    private static final IntArrayList colors = new IntArrayList();
    private static Config config;
-   private static final Map<String, String> fits = new HashMap<>();
+   /** Fitted text per source string: the last two widths asked for (no key string built per call). */
+   private static final Map<String, CardText.Fit> fits = new HashMap<>();
+
+   private static final class Fit {
+      int w1 = Integer.MIN_VALUE;
+      String r1;
+      int w2 = Integer.MIN_VALUE;
+      String r2;
+   }
    private static CardText.Face fitFace;
 
    private CardText() {
    }
 
    public static void draw(GuiGraphicsExtractor ctx, String text, float x, float y, int color, boolean shadow) {
-      draw(ctx, Component.literal(text).getVisualOrderText(), x, y, color, shadow);
+      if (text.indexOf('§') >= 0) {
+         draw(ctx, Component.literal(text).getVisualOrderText(), x, y, color, shadow);
+         return;
+      }
+
+      // Plain text: straight to the glyph loop, no Component per call
+      long started = GuiProfile.active() ? System.nanoTime() : 0L;
+      codePoints.clear();
+      colors.clear();
+      for (int i = 0; i < text.length(); ) {
+         int cp = text.codePointAt(i);
+         i += Character.charCount(cp);
+         codePoints.add(cp);
+         colors.add(color);
+      }
+      drawCollected(ctx, x, y, color, shadow, text, null);
+      if (started != 0L) {
+         GuiProfile.text(System.nanoTime() - started, codePoints.size());
+      }
    }
 
    public static void draw(GuiGraphicsExtractor ctx, Component text, float x, float y, int color, boolean shadow) {
@@ -72,20 +99,26 @@ public final class CardText {
    }
 
    private static void drawText(GuiGraphicsExtractor ctx, FormattedCharSequence text, float x, float y, int color, boolean shadow) {
+      codePoints.clear();
+      colors.clear();
+      text.accept((index, style, codePoint) -> {
+         TextColor styled = style.getColor();
+         codePoints.add(codePoint);
+         colors.add(styled == null ? color : color & 0xFF000000 | styled.getValue());
+         return true;
+      });
+      drawCollected(ctx, x, y, color, shadow, null, text);
+   }
+
+   /** Draws what is in codePoints/colors. One of plain / text is the same text for the vanilla fallback. */
+   private static void drawCollected(GuiGraphicsExtractor ctx, float x, float y, int color, boolean shadow, String plain, FormattedCharSequence text) {
+      shadow = shadow && Pal.textShadow; // light themes: dark text with no shadow
       Matrix3x2fStack m = ctx.pose();
       int gui = SpecterCore.mc.getWindow().getGuiScale();
       float scale = m.m00 * gui;
       if (!(scale <= 0.0F)) {
          float screenX = (m.m00 * x + m.m10 * y + m.m20) * gui;
          float screenY = (m.m01 * x + m.m11 * y + m.m21) * gui;
-         codePoints.clear();
-         colors.clear();
-         text.accept((index, style, codePoint) -> {
-            TextColor styled = style.getColor();
-            codePoints.add(codePoint);
-            colors.add(styled == null ? color : color & 0xFF000000 | styled.getValue());
-            return true;
-         });
          if (!codePoints.isEmpty()) {
             CardText.Face face = face();
             CardText.Atlas atlas = ready(face, scale);
@@ -114,7 +147,11 @@ public final class CardText {
 
                m.popMatrix();
             } else {
-               ctx.text(SpecterCore.mc.font, text, Math.round(x), Math.round(y), color, shadow);
+               if (plain != null) {
+                  ctx.text(SpecterCore.mc.font, plain, Math.round(x), Math.round(y), color, shadow);
+               } else {
+                  ctx.text(SpecterCore.mc.font, text, Math.round(x), Math.round(y), color, shadow);
+               }
             }
          }
       }
@@ -185,7 +222,7 @@ public final class CardText {
          config = Config.get();
       }
 
-      if (Theme.clean() && SMOOTH.smooth() != null) {
+      if (ShapeStyle.smooth() && SMOOTH.smooth() != null) {
          return SMOOTH;
       } else {
          return config != null && !config.customFont.get() ? GAME : PIXELIFY;
@@ -228,12 +265,13 @@ public final class CardText {
    }
 
    public static String fit(String text, int maxWidth) {
-      String key = maxWidth + "\u0000" + text;
       CardText.Face face = face();
+      CardText.Fit fit = null;
       if (fitFace == face) {
-         String known = fits.get(key);
-         if (known != null) {
-            return known;
+         fit = fits.get(text);
+         if (fit != null) {
+            if (fit.w1 == maxWidth) return fit.r1;
+            if (fit.w2 == maxWidth) return fit.r2;
          }
       } else {
          fits.clear();
@@ -266,11 +304,19 @@ public final class CardText {
          }
       }
 
-      if (fits.size() > 2048) {
-         fits.clear();
+      if (fit == null) {
+         if (fits.size() > 2048) {
+            fits.clear();
+         }
+
+         fit = new CardText.Fit();
+         fits.put(text, fit);
       }
 
-      fits.put(key, result);
+      fit.w2 = fit.w1;
+      fit.r2 = fit.r1;
+      fit.w1 = maxWidth;
+      fit.r1 = result;
       return result;
    }
 

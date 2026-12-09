@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.settings.BlockListSetting;
 import com.jfant.specter.core.settings.ItemListSetting;
 import com.jfant.specter.core.settings.ItemSetting;
@@ -81,7 +82,7 @@ final class PickerEditor<T> extends Editor {
          setting.title,
          back,
          entries,
-         itemx -> itemx.getDefaultInstance(),
+         Ui::stack,
          itemx -> Names.get(itemx),
          setting::get,
          null,
@@ -122,13 +123,13 @@ final class PickerEditor<T> extends Editor {
       }
 
       return new PickerEditor<>(
-         setting.title, back, entries, itemx -> itemx.getDefaultInstance(), itemx -> Names.get(itemx), null, setting::get, setting::set, () -> {}
+         setting.title, back, entries, Ui::stack, itemx -> Names.get(itemx), null, setting::get, setting::set, () -> {}
       );
    }
 
    private static ItemStack blockIcon(Block block) {
       Item item = block.asItem();
-      return (item == Items.AIR ? Items.BARRIER : item).getDefaultInstance();
+      return Ui.stack(item == Items.AIR ? Items.BARRIER : item);
    }
 
    private static <E> void toggle(List<E> list, E entry) {
@@ -178,15 +179,15 @@ final class PickerEditor<T> extends Editor {
       int left = this.x + 6;
       ctx.enableScissor(this.x, regionTop, this.x + this.w, regionTop + regionHeight);
       if (this.selected != null) {
-         Ui.text(ctx, "Selected (" + chosen.size() + ")", left, origin + this.selectedTop + 3, -1065473);
+         Ui.text(ctx, "Selected (" + chosen.size() + ")", left, origin + this.selectedTop + 3, Pal.title);
          if (chosen.isEmpty()) {
-            Ui.text(ctx, "nothing yet", left, origin + this.selectedTop + 14 + 5, -4149795);
+            Ui.text(ctx, "nothing yet", left, origin + this.selectedTop + 14 + 5, Pal.textDim);
          }
 
          this.grid(ctx, chosen, origin + this.selectedTop + 14, left, regionTop, regionHeight, mx, my, chosen, true);
       }
 
-      Ui.text(ctx, this.selected != null ? "Add (" + this.shown.size() + ")" : "Pick one (" + this.shown.size() + ")", left, origin + this.allTop + 3, -1065473);
+      Ui.text(ctx, this.selected != null ? "Add (" + this.shown.size() + ")" : "Pick one (" + this.shown.size() + ")", left, origin + this.allTop + 3, Pal.title);
       this.grid(ctx, this.shown, origin + this.allTop + 14, left, regionTop, regionHeight, mx, my, chosen, false);
       ctx.disableScissor();
       this.scroll.bar(ctx, this.x + this.w - 1, regionTop, regionHeight);
@@ -211,8 +212,8 @@ final class PickerEditor<T> extends Editor {
             int cy = top + row * 20;
             boolean hover = Ui.in(mx, my, cx, cy, 18, 18) && Ui.in(mx, my, this.x, regionTop, this.w, regionHeight);
             boolean picked = isSelectedGrid || (this.selected != null ? chosen.contains(entry) : entry == now);
-            PurpleCard.fillRounded(ctx, cx, cy, cx + 18, cy + 18, 3, 15, picked ? 2030005959 : -2145973978, picked ? 1090481863 : -2145973978);
-            int edge = !hover && !picked ? -1333837902 : -37177;
+            PurpleCard.fillRounded(ctx, cx, cy, cx + 18, cy + 18, 3, 15, picked ? Pal.a(Pal.accent, 0x78) : Pal.inset, picked ? Pal.a(Pal.accent, 0x40) : Pal.inset);
+            int edge = !hover && !picked ? Pal.edge : Pal.accent;
             PurpleCard.strokeRounded(ctx, cx, cy, cx + 18, cy + 18, 3, edge, edge);
             Ui.item(ctx, this.icon.apply(entry), cx + 1, cy + 1);
             if (hover) {

@@ -73,7 +73,8 @@ public class ColorGrading extends Module implements PageActions {
    private final SettingGroup sgTone = this.settings.createGroup("Tone");
    private final SettingGroup sgColor = this.settings.createGroup("Color");
    private final SettingGroup sgFinish = this.settings.createGroup("Finish");
-   private final SettingGroup sgSaved = this.settings.createGroup("Saved Grades");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
+   private final SettingGroup sgSaved = this.settings.createGroup("Saved Grades", false);
    private final Setting<ColorGrading.Look> look = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("look"))
@@ -93,14 +94,14 @@ public class ColorGrading extends Module implements PageActions {
       );
    private final List<Setting<Double>> dials = new ArrayList<>();
    private final Setting<Double> exposure = this.dial(this.sgLight, "exposure", "Overall light, in stops: +1 doubles it, -1 halves it.", 0.0, -2.0, 2.0);
-   private final Setting<Double> brightness = this.dial(this.sgLight, "brightness", "A plain lift or drop of every tone.", 0.0, -0.3, 0.3);
+   private final Setting<Double> brightness = this.dial(this.sgAdvanced, "brightness", "A plain lift or drop of every tone.", 0.0, -0.3, 0.3);
    private final Setting<Double> gamma = this.dial(
-      this.sgLight, "gamma", "Bends the mid tones lighter (above 1) or darker without moving black and white.", 1.0, 0.4, 2.2
+      this.sgAdvanced, "gamma", "Bends the mid tones lighter (above 1) or darker without moving black and white.", 1.0, 0.4, 2.2
    );
    private final Setting<Double> temperature = this.dial(
       this.sgLight, "temperature", "White balance: left cools the picture toward blue, right warms it toward orange.", 0.0, -1.0, 1.0
    );
-   private final Setting<Double> tint = this.dial(this.sgLight, "tint", "White balance: left toward green, right toward magenta.", 0.0, -1.0, 1.0);
+   private final Setting<Double> tint = this.dial(this.sgAdvanced, "tint", "White balance: left toward green, right toward magenta.", 0.0, -1.0, 1.0);
    private final Setting<Double> contrast = this.dial(
       this.sgTone, "contrast", "The gap between dark and bright. Below 1 is flat, above 1 punchy.", 1.0, 0.0, 2.0
    );
@@ -111,10 +112,9 @@ public class ColorGrading extends Module implements PageActions {
       this.sgTone, "shadows", "The dark end only: up lifts detail out of caves and night, down crushes it to black.", 0.0, -1.0, 1.0
    );
    private final Setting<Double> saturation = this.dial(this.sgColor, "saturation", "How strong every colour is. 0 is black and white.", 1.0, 0.0, 2.0);
-   private final Setting<Double> vibrance = this.dial(
-      this.sgColor, "vibrance", "Saturation that leaves already vivid colours alone: lifts dull ones without turning grass neon.", 0.0, -1.0, 1.0
+   private final Setting<Double> vibrance = this.dial(this.sgAdvanced, "vibrance", "Saturation that leaves already vivid colours alone: lifts dull ones without turning grass neon.", 0.0, -1.0, 1.0
    );
-   private final Setting<SettingColor> shadowTintColor = this.sgColor
+   private final Setting<SettingColor> shadowTintColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("shadow-tint-color")
@@ -123,8 +123,8 @@ public class ColorGrading extends Module implements PageActions {
             .visible(this::custom)
             .build()
       );
-   private final Setting<Double> shadowTint = this.dial(this.sgColor, "shadow-tint", "How much of the shadow colour is washed in.", 0.0, 0.0, 1.0);
-   private final Setting<SettingColor> highlightTintColor = this.sgColor
+   private final Setting<Double> shadowTint = this.dial(this.sgAdvanced, "shadow-tint", "How much of the shadow colour is washed in.", 0.0, 0.0, 1.0);
+   private final Setting<SettingColor> highlightTintColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("highlight-tint-color")
@@ -133,10 +133,10 @@ public class ColorGrading extends Module implements PageActions {
             .visible(this::custom)
             .build()
       );
-   private final Setting<Double> highlightTint = this.dial(this.sgColor, "highlight-tint", "How much of the highlight colour is washed in.", 0.0, 0.0, 1.0);
+   private final Setting<Double> highlightTint = this.dial(this.sgAdvanced, "highlight-tint", "How much of the highlight colour is washed in.", 0.0, 0.0, 1.0);
    private final Setting<Double> vignette = this.dial(this.sgFinish, "vignette", "Darkens the corners, drawing the eye to the middle.", 0.0, 0.0, 1.0);
    private final Setting<Double> grain = this.dial(this.sgFinish, "grain", "Fine moving film grain.", 0.0, 0.0, 1.0);
-   private final Setting<Double> fade = this.dial(this.sgFinish, "fade", "Lifts the blacks and softens the whites: the washed look of old film.", 0.0, 0.0, 1.0);
+   private final Setting<Double> fade = this.dial(this.sgAdvanced, "fade", "Lifts the blacks and softens the whites: the washed look of old film.", 0.0, 0.0, 1.0);
    private final Setting<String> saveName = this.sgSaved
       .add(
          new StringSetting.Builder()

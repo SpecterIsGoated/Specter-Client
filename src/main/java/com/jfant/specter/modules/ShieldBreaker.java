@@ -10,7 +10,7 @@ import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.systems.modules.Modules;
 import com.jfant.specter.pvp.Hands;
 import com.jfant.specter.pvp.Melee;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import com.jfant.specter.pvp.SlotReturn;
 import com.jfant.specter.pvp.Targets;
 import meteordevelopment.orbit.EventHandler;
@@ -19,13 +19,13 @@ import net.minecraft.world.entity.LivingEntity;
 
 public class ShieldBreaker extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgDebug = this.settings.createGroup("Debug");
-   private final Setting<Boolean> switchBack = this.sgGeneral
-      .add(new BoolSetting.Builder().name("switch-back").description("Go back to your slot on the tick after the hit.").defaultValue(true).build());
-   private final Setting<Boolean> debug = this.sgDebug
-      .add(new BoolSetting.Builder().name("debug").description("Say in chat (only you see it) each swap.").defaultValue(false).build());
    private final SlotReturn slots = new SlotReturn();
    private boolean returnNext;
+
+   // switch-back and debug are on the shared Combat page now
+   {
+      this.settings.removed("switch-back", "debug");
+   }
 
    public ShieldBreaker() {
       super(
@@ -36,17 +36,9 @@ public class ShieldBreaker extends Module {
    }
 
    @Override
-   public void onActivate() {
-      Module attributeSwap = Modules.get().get("attribute-swap");
-      if (attributeSwap != null && attributeSwap.isActive()) {
-         this.warning("Attribute Swap is on as well and also swaps on hits.", new Object[0]);
-      }
-   }
-
-   @Override
    public void onDeactivate() {
-      this.slots.restore(this.switchBack.get());
-      PvpLock.release(this);
+      this.slots.restore(CombatSettings.switchBack());
+      ActionClaim.release(this);
       this.returnNext = false;
    }
 
@@ -63,11 +55,13 @@ public class ShieldBreaker extends Module {
    @EventHandler
    private void onAttack(AttackEntityEvent event) {
       if (this.mc.player != null && event.entity instanceof LivingEntity target && wants(target)) {
-         if (!this.mc.player.getMainHandItem().is(ItemTags.AXES) && PvpLock.acquire(this)) {
-            int axe = Hands.hotbarSlot(stack -> stack.is(ItemTags.AXES));
+         if (!this.mc.player.getMainHandItem().is(ItemTags.AXES) && ActionClaim.acquire(this)) {
+            net.minecraft.client.player.LocalPlayer me = this.mc.player;
+            int axe = Hands.bestHotbar(stack -> stack.is(ItemTags.AXES) && !stack.nextDamageWillBreak() ? com.jfant.specter.core.utils.entity.DamageUtils.getAttackDamage(me, target, stack) : -1.0);
+            if (axe == -1) axe = Hands.hotbarSlot(stack -> stack.is(ItemTags.AXES));
             this.slots.take(axe);
             this.returnNext = true;
-            if (this.debug.get()) {
+            if (CombatSettings.debug()) {
                this.info("Shield up on %s: hit with the axe in slot %d.", new Object[]{target.getName().getString(), axe + 1});
             }
          }
@@ -78,8 +72,8 @@ public class ShieldBreaker extends Module {
    private void onTick(TickEvent.Pre event) {
       if (this.returnNext) {
          this.returnNext = false;
-         this.slots.restore(this.switchBack.get());
-         PvpLock.release(this);
+         this.slots.restore(CombatSettings.switchBack());
+         ActionClaim.release(this);
       }
    }
 }

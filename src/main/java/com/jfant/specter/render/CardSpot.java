@@ -18,6 +18,8 @@ public final class CardSpot {
    private final Setting<Corner> corner;
    private final Setting<Integer> offsetX;
    private final Setting<Integer> offsetY;
+   private final Setting<HudCards.CardStyle> style;
+   private final Setting<Integer> opacity;
    private final CardDrag drag = new CardDrag(this);
    private BiPredicate<Float, Float> click;
    private float x;
@@ -51,9 +53,68 @@ public final class CardSpot {
             .visible(() -> false)
             .build()
       );
+      this.style = group.add(
+         new EnumSetting.Builder<HudCards.CardStyle>()
+            .name("card-style")
+            .description("How this card is drawn. Theme follows the theme's HUD style (Themes > HUD style).")
+            .defaultValue(HudCards.CardStyle.Theme)
+            .build()
+      );
+      this.opacity = group.add(
+         new IntSetting.Builder()
+            .name("card-opacity")
+            .description("How solid the card's background is, in percent. Text stays fully readable.")
+            .defaultValue(100)
+            .range(10, 100)
+            .sliderRange(10, 100)
+            .build()
+      );
+   }
+
+   public HudCards.CardStyle cardStyle() {
+      return this.style.get();
+   }
+
+   public void cardStyle(HudCards.CardStyle style) {
+      this.style.set(style);
+   }
+
+   public float cardOpacity() {
+      return this.opacity.get() / 100.0F;
+   }
+
+   /** Where the card is drawn and how big (last frame, gui pixels). */
+   private float lastW;
+   private float lastH;
+
+   public float width() {
+      return this.lastW;
+   }
+
+   public float height() {
+      return this.lastH;
+   }
+
+   /** Puts the card back where its module started it. */
+   public void resetPlace() {
+      this.corner.reset();
+      this.offsetX.reset();
+      this.offsetY.reset();
+   }
+
+   /** Moves by whole pixels (HUD editor arrow keys). */
+   public void nudge(int dx, int dy) {
+      this.moveTo(this.x + dx, this.y + dy);
+   }
+
+   /** True while the HUD editor is open: cards hidden when empty draw sample content so they can be placed. */
+   public static boolean previewing() {
+      return SpecterCore.mc.gui.screen() instanceof com.jfant.specter.core.systems.hud.screens.HudEditorScreen;
    }
 
    public void place(float width, float height) {
+      this.lastW = width;
+      this.lastH = height;
       float[] shown = CardLayout.shown(this, width, height);
       this.drag.update(this.corner, this.offsetX, this.offsetY, shown[0], shown[1], width, height);
       float[] at = CardLayout.place(this, width, height);

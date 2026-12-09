@@ -194,8 +194,12 @@ public final class Notifications {
       QuadBatch.pushAlpha(present);
 
       try {
-         PurpleCard.bubble(ctx, 0, 0, 150, h);
-         int accent = n.kind.color;
+         int accent = n.kind.color();
+         if (com.jfant.specter.gui.theme.Pal.hudStyle == com.jfant.specter.gui.theme.Param.HudStyle.Auto) {
+            PurpleCard.bubble(ctx, 0, 0, 150, h);
+         } else {
+            com.jfant.specter.render.HudCards.draw(ctx, com.jfant.specter.gui.theme.Pal.hudStyle, com.jfant.specter.gui.theme.Pal.hudOpacity, 0, 0, 150, h, accent, accent);
+         }
          PurpleCard.fillRounded(ctx, 3, 4, 5, h - 4, 1, 15, accent, accent);
          float flash = Animator.pulse(n, "rewrite");
          if (flash > 0.01F) {
@@ -204,11 +208,11 @@ public final class Notifications {
          }
 
          icon(ctx, n.kind, 10, 6, accent);
-         CardText.draw(ctx, CardText.fit(n.title, 120), 21.0F, 5.0F, -1, true);
+         CardText.draw(ctx, CardText.fit(n.title, 120), 21.0F, 5.0F, com.jfant.specter.gui.theme.Pal.hudText, true);
          int ty = 16;
 
          for (String line : n.lines()) {
-            CardText.draw(ctx, line, 21.0F, (float)ty, -4149795, true);
+            CardText.draw(ctx, line, 21.0F, (float)ty, com.jfant.specter.gui.theme.Pal.hudLabel, true);
             ty += 10;
          }
 
@@ -293,10 +297,21 @@ public final class Notifications {
       ON(-12724596),
       OFF(-6648648);
 
-      final int color;
+      private final int fallback;
 
       private Kind(int color) {
-         this.color = color;
+         this.fallback = color;
+      }
+
+      /** The kind's colour in the active theme (status tokens). */
+      int color() {
+         return switch (this) {
+            case INFO -> com.jfant.specter.gui.theme.Pal.info;
+            case SUCCESS, ON -> com.jfant.specter.gui.theme.Pal.success;
+            case WARNING -> com.jfant.specter.gui.theme.Pal.warn;
+            case ERROR -> com.jfant.specter.gui.theme.Pal.danger;
+            case OFF -> com.jfant.specter.gui.theme.Pal.textDim;
+         };
       }
    }
 

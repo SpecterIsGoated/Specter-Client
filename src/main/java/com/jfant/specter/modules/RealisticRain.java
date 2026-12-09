@@ -43,6 +43,7 @@ public class RealisticRain extends Module {
 
    private final SettingGroup sgRain = this.settings.createGroup("Rain");
    private final SettingGroup sgGround = this.settings.createGroup("Wet Ground");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
 
    private final Setting<Boolean> whiteRain = this.sgRain
       .add(new BoolSetting.Builder().name("white-rain").description("Rain streaks are white and lit, like real rain catching the light, instead of blue-grey.").defaultValue(true).build());
@@ -118,7 +119,7 @@ public class RealisticRain extends Module {
             .visible(this.wetGround::get)
             .build()
       );
-   private final Setting<Double> wetTime = this.sgGround
+   private final Setting<Double> wetTime = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("soak-time")
@@ -129,7 +130,7 @@ public class RealisticRain extends Module {
             .visible(this.wetGround::get)
             .build()
       );
-   private final Setting<Double> dryTime = this.sgGround
+   private final Setting<Double> dryTime = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("dry-time")
@@ -140,7 +141,7 @@ public class RealisticRain extends Module {
             .visible(this.wetGround::get)
             .build()
       );
-   private final Setting<Boolean> preview = this.sgGround
+   private final Setting<Boolean> preview = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("preview")

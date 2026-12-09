@@ -24,7 +24,7 @@ public final class QuadBatch {
    @Nullable
    private final ScreenRectangle scissor;
    private float[] data = new float[128];
-   private int[] colors = new int[32];
+   private int[] colors = new int[64]; // 4 per quad: top-left, top-right, bottom-right, bottom-left
    private int count;
    private float minX = 3.4028235E38F;
    private float minY = 3.4028235E38F;
@@ -68,15 +68,35 @@ public final class QuadBatch {
    }
 
    public void fill(float x0, float y0, float x1, float y1, int color) {
-      this.add(x0, y0, x1, y1, 0.0F, 0.0F, 0.0F, 0.0F, color, color);
+      this.add(x0, y0, x1, y1, 0.0F, 0.0F, 0.0F, 0.0F, color, color, color, color);
    }
 
    public void gradient(float x0, float y0, float x1, float y1, int topColor, int bottomColor) {
-      this.add(x0, y0, x1, y1, 0.0F, 0.0F, 0.0F, 0.0F, topColor, bottomColor);
+      this.add(x0, y0, x1, y1, 0.0F, 0.0F, 0.0F, 0.0F, topColor, topColor, bottomColor, bottomColor);
+   }
+
+   /** Left-to-right gradient. */
+   public void hgradient(float x0, float y0, float x1, float y1, int leftColor, int rightColor) {
+      this.add(x0, y0, x1, y1, 0.0F, 0.0F, 0.0F, 0.0F, leftColor, rightColor, rightColor, leftColor);
+   }
+
+   /** A quad with its own colour per corner (top-left, top-right, bottom-right, bottom-left). */
+   public void quad4(float x0, float y0, float x1, float y1, int tl, int tr, int br, int bl) {
+      this.add(x0, y0, x1, y1, 0.0F, 0.0F, 0.0F, 0.0F, tl, tr, br, bl);
    }
 
    public void textured(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int topColor, int bottomColor) {
-      this.add(x0, y0, x1, y1, u0, v0, u1, v1, topColor, bottomColor);
+      this.add(x0, y0, x1, y1, u0, v0, u1, v1, topColor, topColor, bottomColor, bottomColor);
+   }
+
+   /** Textured quad tinted left-to-right. */
+   public void texturedH(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int leftColor, int rightColor) {
+      this.add(x0, y0, x1, y1, u0, v0, u1, v1, leftColor, rightColor, rightColor, leftColor);
+   }
+
+   /** Textured quad tinted with a colour per corner (top-left, top-right, bottom-right, bottom-left). */
+   public void textured4(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int tl, int tr, int br, int bl) {
+      this.add(x0, y0, x1, y1, u0, v0, u1, v1, tl, tr, br, bl);
    }
 
    public static void pushAlpha(float factor) {
@@ -105,33 +125,16 @@ public final class QuadBatch {
       return alpha >= 1.0F ? color : Math.round((color >>> 24) * alpha) << 24 | color & 16777215;
    }
 
-   private void add(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int top, int bottom) {
+   private void add(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int tl, int tr, int br, int bl) {
       if (alpha < 1.0F) {
-         top = faded(top);
-         bottom = faded(bottom);
+         tl = faded(tl);
+         tr = faded(tr);
+         br = faded(br);
+         bl = faded(bl);
       }
 
-      if (!(x1 <= x0) && !(y1 <= y0) && (top | bottom) >>> 24 != 0) {
-         if ((this.count + 1) * 8 > this.data.length) {
-            this.data = Arrays.copyOf(this.data, this.data.length * 2);
-            this.colors = Arrays.copyOf(this.colors, this.colors.length * 2);
-         }
-
-         this.colors[2 * this.count] = top;
-         this.colors[2 * this.count + 1] = bottom;
-         int i = this.count++ * 8;
-         this.data[i] = x0;
-         this.data[i + 1] = y0;
-         this.data[i + 2] = x1;
-         this.data[i + 3] = y1;
-         this.data[i + 4] = u0;
-         this.data[i + 5] = v0;
-         this.data[i + 6] = u1;
-         this.data[i + 7] = v1;
-         this.minX = Math.min(this.minX, x0);
-         this.minY = Math.min(this.minY, y0);
-         this.maxX = Math.max(this.maxX, x1);
-         this.maxY = Math.max(this.maxY, y1);
+      if (!(x1 <= x0) && !(y1 <= y0) && (tl | tr | br | bl) >>> 24 != 0) {
+         this.append(x0, y0, x1, y1, u0, v0, u1, v1, tl, tr, br, bl);
       }
    }
 
@@ -187,7 +190,8 @@ public final class QuadBatch {
             int i = q * 8;
             to.append(
                p.m00 * this.data[i] + p.m20, p.m11 * this.data[i + 1] + p.m21, p.m00 * this.data[i + 2] + p.m20, p.m11 * this.data[i + 3] + p.m21,
-               this.data[i + 4], this.data[i + 5], this.data[i + 6], this.data[i + 7], this.colors[2 * q], this.colors[2 * q + 1]
+               this.data[i + 4], this.data[i + 5], this.data[i + 6], this.data[i + 7],
+               this.colors[4 * q], this.colors[4 * q + 1], this.colors[4 * q + 2], this.colors[4 * q + 3]
             );
          }
          return;
@@ -197,13 +201,16 @@ public final class QuadBatch {
    }
 
    /** Adds a quad exactly as given (alpha already applied when it was first added). */
-   private void append(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int top, int bottom) {
+   private void append(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int tl, int tr, int br, int bl) {
       if ((this.count + 1) * 8 > this.data.length) {
          this.data = Arrays.copyOf(this.data, this.data.length * 2);
          this.colors = Arrays.copyOf(this.colors, this.colors.length * 2);
       }
-      this.colors[2 * this.count] = top;
-      this.colors[2 * this.count + 1] = bottom;
+      int c = 4 * this.count;
+      this.colors[c] = tl;
+      this.colors[c + 1] = tr;
+      this.colors[c + 2] = br;
+      this.colors[c + 3] = bl;
       int i = this.count++ * 8;
       this.data[i] = x0;
       this.data[i + 1] = y0;
@@ -239,7 +246,7 @@ public final class QuadBatch {
                      this.textured,
                      this.pose,
                      Arrays.copyOf(this.data, this.count * 8),
-                     Arrays.copyOf(this.colors, this.count * 2),
+                     Arrays.copyOf(this.colors, this.count * 4),
                      this.count,
                      this.scissor,
                      bounds
@@ -268,22 +275,25 @@ public final class QuadBatch {
             float y0 = this.data[i + 1];
             float x1 = this.data[i + 2];
             float y1 = this.data[i + 3];
-            int top = this.colors[2 * q];
-            int bottom = this.colors[2 * q + 1];
+            int c = 4 * q;
+            int tl = this.colors[c];
+            int tr = this.colors[c + 1];
+            int br = this.colors[c + 2];
+            int bl = this.colors[c + 3];
             if (this.textured) {
                float u0 = this.data[i + 4];
                float v0 = this.data[i + 5];
                float u1 = this.data[i + 6];
                float v1 = this.data[i + 7];
-               vertices.addVertexWith2DPose(this.pose, x0, y0).setUv(u0, v0).setColor(top);
-               vertices.addVertexWith2DPose(this.pose, x0, y1).setUv(u0, v1).setColor(bottom);
-               vertices.addVertexWith2DPose(this.pose, x1, y1).setUv(u1, v1).setColor(bottom);
-               vertices.addVertexWith2DPose(this.pose, x1, y0).setUv(u1, v0).setColor(top);
+               vertices.addVertexWith2DPose(this.pose, x0, y0).setUv(u0, v0).setColor(tl);
+               vertices.addVertexWith2DPose(this.pose, x0, y1).setUv(u0, v1).setColor(bl);
+               vertices.addVertexWith2DPose(this.pose, x1, y1).setUv(u1, v1).setColor(br);
+               vertices.addVertexWith2DPose(this.pose, x1, y0).setUv(u1, v0).setColor(tr);
             } else {
-               vertices.addVertexWith2DPose(this.pose, x0, y0).setColor(top);
-               vertices.addVertexWith2DPose(this.pose, x0, y1).setColor(bottom);
-               vertices.addVertexWith2DPose(this.pose, x1, y1).setColor(bottom);
-               vertices.addVertexWith2DPose(this.pose, x1, y0).setColor(top);
+               vertices.addVertexWith2DPose(this.pose, x0, y0).setColor(tl);
+               vertices.addVertexWith2DPose(this.pose, x0, y1).setColor(bl);
+               vertices.addVertexWith2DPose(this.pose, x1, y1).setColor(br);
+               vertices.addVertexWith2DPose(this.pose, x1, y0).setColor(tr);
             }
          }
       }

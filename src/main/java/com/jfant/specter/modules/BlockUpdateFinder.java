@@ -4,6 +4,7 @@ import com.jfant.specter.ChunkMemory;
 import com.jfant.specter.Scope;
 import com.jfant.specter.ScoreStore;
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.render.EspStyle;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.render.Render2DEvent;
 import com.jfant.specter.core.events.render.Render3DEvent;
@@ -17,6 +18,9 @@ import com.jfant.specter.core.settings.IntSetting;
 import com.jfant.specter.core.settings.Setting;
 import com.jfant.specter.core.settings.SettingGroup;
 import com.jfant.specter.core.systems.modules.Module;
+import com.jfant.specter.notify.Alerts;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.core.utils.render.color.Color;
 import com.jfant.specter.core.utils.render.color.SettingColor;
@@ -50,9 +54,11 @@ public class BlockUpdateFinder extends Module {
    private static final int YOURS = 1;
    private static final int UNSURE = 2;
    private static final String[] VERDICT_NAMES = new String[]{"real", "yours", "unsure"};
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgIndicators = this.settings.createGroup("Indicators");
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
+   private final SettingGroup sgIndicators = this.settings.createGroup("Indicators", false);
+   private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Integer> simDistance = this.sgGeneral
       .add(
          new IntSetting.Builder()
@@ -76,14 +82,8 @@ public class BlockUpdateFinder extends Module {
             .sliderRange(1, 60)
             .build()
       );
-   private final Setting<Boolean> chat = this.sgGeneral
-      .add(
-         new BoolSetting.Builder()
-            .name("chat")
-            .description("Say in chat where a player is once an area is sure not to be you, and again when it narrows to half the size or less.")
-            .defaultValue(true)
-            .build()
-      );
+   // Announces a player once an area is sure not to be you, and again when it narrows to half the size or less
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Activity Debug", false);
    private final Setting<Boolean> kelp = this.indicator(
       "kelp", "Kelp growing: a new top in the water above, the old top turning into stem. One of Sus Chunks' signs."
    );
@@ -110,7 +110,7 @@ public class BlockUpdateFinder extends Module {
             .defaultValue(new SettingColor(255, 90, 0, 70))
             .build()
       );
-   private final Setting<Boolean> labels = this.sgRender
+   private final Setting<Boolean> labels = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("labels")
@@ -118,9 +118,9 @@ public class BlockUpdateFinder extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> showUpdates = this.sgRender
+   private final Setting<Boolean> showUpdates = this.sgAdvanced
       .add(new BoolSetting.Builder().name("show-updates").description("Also box each changed block where it really is.").defaultValue(true).build());
-   private final Setting<SettingColor> updateColor = this.sgRender
+   private final Setting<SettingColor> updateColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("update-color")
@@ -129,7 +129,7 @@ public class BlockUpdateFinder extends Module {
             .visible(this.showUpdates::get)
             .build()
       );
-   private final Setting<Integer> fixedY = this.sgRender
+   private final Setting<Integer> fixedY = this.sgAdvanced
       .add(new IntSetting.Builder().name("y").description("The height the area overlay is drawn at.").defaultValue(63).sliderRange(-64, 320).build());
    private final Setting<Integer> renderDistance = this.sgRender
       .add(
@@ -177,12 +177,16 @@ public class BlockUpdateFinder extends Module {
       return this.sgIndicators.add(new BoolSetting.Builder().name(name).description(description).defaultValue(on).onChanged(v -> this.dirty = true).build());
    }
 
+   private final EspStyle espStyle = new EspStyle(this.sgAdvanced);
+
    public BlockUpdateFinder() {
       super(
          SpecterClientAddon.BASES,
-         "block-update-finder",
-         "Finds players from far-off growth - kelp, vines, bees, crops, snow - that only happens in chunks someone is ticking."
+         "activity-debug",
+         "Finds players from far-off growth - kelp, vines, bees, crops, snow - that only happens in chunks someone is ticking. Was Block Update Finder.",
+         "block-update-finder", "block update finder"
       );
+      this.alerts.migrate("chat", null);
    }
 
    @Override
@@ -451,17 +455,16 @@ public class BlockUpdateFinder extends Module {
             match.said = true;
             match.cells = area.cells();
             this.found.put(ChunkPos.pack(area.likelyX(), area.likelyZ()), 0);
-            if (this.chat.get() && this.mc.player != null) {
+            if (this.mc.player != null) {
                int x = area.likelyX() * 16 + 8;
                int z = area.likelyZ() * 16 + 8;
                double dx = x - this.mc.player.getX();
                double dz = z - this.mc.player.getZ();
-               this.info(
+               String text = String.format(
                   "%s near %d, %d (%d blocks %s) - %s - %s",
-                  new Object[]{
-                     fresh ? "Player" : "Narrowed: player", x, z, (int)Math.sqrt(dx * dx + dz * dz), compass(dx, dz), size(area), seen(area.counts())
-                  }
+                  fresh ? "Player" : "Narrowed: player", x, z, (int)Math.sqrt(dx * dx + dz * dz), compass(dx, dz), size(area), seen(area.counts())
                );
+               this.alerts.send(new ItemStack(Items.KELP), "Player found by growth", text);
             }
          }
       }
@@ -524,7 +527,7 @@ public class BlockUpdateFinder extends Module {
       }
 
       return String.format(
-         "Block Update Finder: %d block changes, %d anti-xray swaps, %d anti-xray terrain copies, %d in your own area, %d not growth, %d just loaded or teleported, %d in anti-xray bursts, %d counted (%s), %d areas (real %d, yours %d, unsure %d)",
+         "Activity Debug: %d block changes, %d anti-xray swaps, %d anti-xray terrain copies, %d in your own area, %d not growth, %d just loaded or teleported, %d in anti-xray bursts, %d counted (%s), %d areas (real %d, yours %d, unsure %d)",
          this.changes,
          this.swaps,
          this.terrainSwaps,
@@ -608,7 +611,8 @@ public class BlockUpdateFinder extends Module {
                   double dx = x + 0.5 - this.mc.player.getX();
                   double dz = z + 0.5 - this.mc.player.getZ();
                   if (!(dx * dx + dz * dz > maxSq)) {
-                     event.renderer.box(x, by, z, x + 1, by + 1, z + 1, c, c, ShapeMode.Both, 0);
+                     this.espStyle.colours(c, c, dx * dx + dz * dz);
+                     event.renderer.box(x, by, z, x + 1, by + 1, z + 1, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
                   }
                }
             }

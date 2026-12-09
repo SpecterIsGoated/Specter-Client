@@ -22,9 +22,10 @@ public class CustomFov extends Module {
    private static CustomFov instance;
    private static volatile boolean on;
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
-   private final SettingGroup sgSituations = this.settings.createGroup("Situations");
+   private final SettingGroup sgSituations = this.settings.createGroup("Situations", false);
    private final SettingGroup sgMovement = this.settings.createGroup("Movement");
    private final SettingGroup sgZoom = this.settings.createGroup("Zoom");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Integer> fov = this.sgGeneral
       .add(
          new IntSetting.Builder()
@@ -35,7 +36,7 @@ public class CustomFov extends Module {
             .sliderRange(30, 150)
             .build()
       );
-   private final Setting<Double> transition = this.sgGeneral
+   private final Setting<Double> transition = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("transition-time")
@@ -76,7 +77,7 @@ public class CustomFov extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> speedAmount = this.sgMovement
+   private final Setting<Double> speedAmount = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("speed-amount")
@@ -88,7 +89,7 @@ public class CustomFov extends Module {
             .visible(this.speedEffect::get)
             .build()
       );
-   private final Setting<Double> speedFull = this.sgMovement
+   private final Setting<Double> speedFull = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("full-speed")
@@ -121,7 +122,7 @@ public class CustomFov extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> zoomTime = this.sgZoom
+   private final Setting<Double> zoomTime = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("zoom-time")

@@ -58,10 +58,11 @@ public class SusChunkFinderV2 extends Module {
    private static final int MAX_SAVED_WEIGHT = 8191;
    private static final double[] TIER_MIX = new double[]{0.0, 0.5, 1.0};
    private static final int OVERLAP_TIER = TIER_MIX.length;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgFlags = this.settings.createGroup("Flags");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
-   private final Setting<Integer> simDistance = this.sgGeneral
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
+   private final Setting<Integer> simDistance = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("sim-distance")
@@ -74,7 +75,16 @@ public class SusChunkFinderV2 extends Module {
             .onChanged(v -> this.dirty = true)
             .build()
       );
-   private final Setting<Integer> sensitivity = this.sgGeneral
+   private final Setting<Preset> preset = this.sgGeneral
+      .add(
+         new com.jfant.specter.core.settings.EnumSetting.Builder<Preset>()
+            .name("preset")
+            .description("How readily a gap is trusted. Loose marks more, Strict marks only well-backed chunks. Custom uses the two sliders below.")
+            .defaultValue(Preset.Custom)
+            .onChanged(v -> this.dirty = true)
+            .build()
+      );
+   private final Setting<Integer> sensitivity = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("sensitivity")
@@ -82,9 +92,10 @@ public class SusChunkFinderV2 extends Module {
             .defaultValue(40)
             .range(1, 500)
             .sliderRange(1, 200)
+            .visible(() -> this.preset.get() == Preset.Custom)
             .build()
       );
-   private final Setting<Double> clearStrength = this.sgGeneral
+   private final Setting<Double> clearStrength = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("clear-strength")
@@ -95,6 +106,7 @@ public class SusChunkFinderV2 extends Module {
             .range(0.25, 20.0)
             .sliderRange(0.25, 10.0)
             .decimalPlaces(2)
+            .visible(() -> this.preset.get() == Preset.Custom)
             .onChanged(v -> this.dirty = true)
             .build()
       );
@@ -102,37 +114,13 @@ public class SusChunkFinderV2 extends Module {
       .add(
          new BoolSetting.Builder()
             .name("shaft-filter")
-            .description("Leave out chunks near shafts dug straight down (1 wide, or a 3-wide trench, with a floor).")
+            .description("Leave out chunks near shafts dug straight down (1 wide, or a 3-wide trench, with a floor). How near, and how many shafts, is set once in Sus Chunks (shaft-distance, shaft-sensitivity).")
             .defaultValue(false)
             .onChanged(v -> {
                if (v) {
                   this.dirty = true;
                }
             })
-            .build()
-      );
-   private final Setting<Integer> holeDistance = this.sgGeneral
-      .add(
-         new IntSetting.Builder()
-            .name("shaft-distance")
-            .description("How many chunks from a shaft still count as near it.")
-            .defaultValue(2)
-            .range(0, 8)
-            .sliderRange(0, 8)
-            .visible(this.holeFilter::get)
-            .build()
-      );
-   private final Setting<Integer> holeSensitivity = this.sgGeneral
-      .add(
-         new IntSetting.Builder()
-            .name("shaft-sensitivity")
-            .description(
-               "How many chunks with a shaft have to be within shaft-distance before a chunk is left out. 1 lets a single shaft leave out everything around it."
-            )
-            .defaultValue(2)
-            .range(1, 20)
-            .sliderRange(1, 10)
-            .visible(this.holeFilter::get)
             .build()
       );
    private final Setting<Boolean> customFlags = this.sgFlags
@@ -146,14 +134,12 @@ public class SusChunkFinderV2 extends Module {
       );
    private final Setting<Boolean>[] flagEnabled = new Setting[OverdueScanner.Flag.VALUES.length];
    private final Setting<SettingColor> sideColor;
-   private final Setting<SettingColor> lineColor;
    private final Setting<Boolean> shade;
    private final Setting<SettingColor> strongSideColor;
-   private final Setting<SettingColor> strongLineColor;
    private final Setting<Boolean> overlap;
    private final Setting<SettingColor> overlapSideColor;
-   private final Setting<SettingColor> overlapLineColor;
    private final Setting<Integer> fixedY;
+   private final Setting<SusFinds.EngineDraw> draw;
    private final Setting<Boolean> tracers;
    private final Long2ObjectOpenHashMap<SusChunkFinderV2.Record> records;
    private final ChunkMemory memory;
@@ -190,6 +176,11 @@ public class SusChunkFinderV2 extends Module {
    private final IntArrayList tracerPick;
    private final Color tracerColor;
 
+   // outline colours are derived from the fills; shaft distance and sensitivity are shared with Sus Chunks
+   {
+      this.settings.removed("line-color", "strong-line-color", "gold-line-color", "shaft-distance", "shaft-sensitivity");
+   }
+
    public SusChunkFinderV2() {
       super(
          SpecterClientAddon.BASES,
@@ -214,14 +205,6 @@ public class SusChunkFinderV2 extends Module {
 
       this.sideColor = this.sgRender
          .add(new ColorSetting.Builder().name("side-color").description("The fill of marked chunks.").defaultValue(new SettingColor(88, 24, 140, 110)).build());
-      this.lineColor = this.sgRender
-         .add(
-            new ColorSetting.Builder()
-               .name("line-color")
-               .description("The outline of marked chunks.")
-               .defaultValue(new SettingColor(110, 34, 170, 255))
-               .build()
-         );
       this.shade = this.sgRender
          .add(
             new BoolSetting.Builder()
@@ -232,21 +215,12 @@ public class SusChunkFinderV2 extends Module {
                .defaultValue(true)
                .build()
          );
-      this.strongSideColor = this.sgRender
+      this.strongSideColor = this.sgAdvanced
          .add(
             new ColorSetting.Builder()
                .name("strong-side-color")
                .description("The fill of the best-backed marked chunks; the ones between are halfway from side-color to this.")
                .defaultValue(new SettingColor(255, 70, 190, 140))
-               .visible(this.shade::get)
-               .build()
-         );
-      this.strongLineColor = this.sgRender
-         .add(
-            new ColorSetting.Builder()
-               .name("strong-line-color")
-               .description("The outline of the best-backed marked chunks.")
-               .defaultValue(new SettingColor(255, 120, 220, 255))
                .visible(this.shade::get)
                .build()
          );
@@ -260,7 +234,7 @@ public class SusChunkFinderV2 extends Module {
                .defaultValue(true)
                .build()
          );
-      this.overlapSideColor = this.sgRender
+      this.overlapSideColor = this.sgAdvanced
          .add(
             new ColorSetting.Builder()
                .name("gold-side-color")
@@ -269,16 +243,15 @@ public class SusChunkFinderV2 extends Module {
                .visible(this.overlap::get)
                .build()
          );
-      this.overlapLineColor = this.sgRender
+      this.draw = this.sgRender
          .add(
-            new ColorSetting.Builder()
-               .name("gold-line-color")
-               .description("The outline of marked chunks Sus Chunks flags too.")
-               .defaultValue(new SettingColor(255, 215, 90, 255))
-               .visible(this.overlap::get)
+            new com.jfant.specter.core.settings.EnumSetting.Builder<SusFinds.EngineDraw>()
+               .name("draw")
+               .description("Auto draws the marked chunks only while Sus Finds is off (Sus Finds draws the merged finds itself). Always and Never force it.")
+               .defaultValue(SusFinds.EngineDraw.Auto)
                .build()
          );
-      this.fixedY = this.sgRender
+      this.fixedY = this.sgAdvanced
          .add(new IntSetting.Builder().name("y").description("The height the overlay is drawn at.").defaultValue(63).sliderRange(-64, 320).build());
       this.tracers = this.sgRender
          .add(new BoolSetting.Builder().name("tracers").description("Draw a line from you to the nearest few marked areas.").defaultValue(false).build());
@@ -376,7 +349,7 @@ public class SusChunkFinderV2 extends Module {
       this.marked = EMPTY;
       this.tiers = new long[][]{EMPTY, EMPTY, EMPTY};
       this.tickCounter = 0;
-      this.clearQuarters = (int)Math.ceil(this.clearStrength.get() * 4.0);
+      this.clearQuarters = (int)Math.ceil(this.effectiveClear() * 4.0);
    }
 
    private void rescanLoaded() {
@@ -442,7 +415,13 @@ public class SusChunkFinderV2 extends Module {
             this.rescanLoaded();
          }
 
-         this.pruneDistant();
+         // Distance pruning walks every record and kelp set: only worth it when the player changed chunk (or now and then)
+         long hereChunk = ChunkPos.pack(this.mc.player.getBlockX() >> 4, this.mc.player.getBlockZ() >> 4);
+         if (hereChunk != this.prunedAt || this.tickCounter % 10 == 0) {
+            this.prunedAt = hereChunk;
+            this.pruneDistant();
+         }
+
          this.recall();
          this.runScans();
          if (++this.tickCounter >= 20) {
@@ -581,6 +560,8 @@ public class SusChunkFinderV2 extends Module {
       }
    }
 
+   private long prunedAt = Long.MIN_VALUE;
+
    private void pruneDistant() {
       int reach = this.mc.options.getEffectiveRenderDistance() + 2 * this.simDistance.get() + 2;
       int px = this.mc.player.getBlockX() >> 4;
@@ -605,9 +586,9 @@ public class SusChunkFinderV2 extends Module {
 
    private void rebuildMarked() {
       boolean holes = this.holeFilter.get();
-      int threshold = this.sensitivity.get();
-      int holeReach = this.holeDistance.get();
-      int holeMin = this.holeSensitivity.get();
+      int threshold = this.effectiveSensitivity();
+      int holeReach = SusChunks.sharedShaftDistance();
+      int holeMin = SusChunks.sharedShaftSensitivity();
       int reach = 2 * this.simDistance.get() + 2;
       LongArrayList next = new LongArrayList();
       LongArrayList[] byTier = new LongArrayList[]{new LongArrayList(), new LongArrayList(), new LongArrayList()};
@@ -677,7 +658,7 @@ public class SusChunkFinderV2 extends Module {
 
    @EventHandler
    private void onRender3D(Render3DEvent event) {
-      if (this.mc.player != null) {
+      if (this.mc.player != null && SusFinds.engineMayDraw(this.draw.get())) {
          long[] cells = this.marked;
          if (cells.length != 0) {
             int px = this.mc.player.getBlockX() >> 4;
@@ -727,18 +708,17 @@ public class SusChunkFinderV2 extends Module {
 
             double y = this.fixedY.get().intValue();
             SettingColor side = this.sideColor.get();
-            SettingColor line = this.lineColor.get();
 
             for (int tier = 0; tier < this.renderRects.length; tier++) {
                IntArrayList rects = this.renderRects[tier];
                if (!rects.isEmpty()) {
                   if (tier == OVERLAP_TIER) {
                      this.tierSide.set(this.overlapSideColor.get());
-                     this.tierLine.set(this.overlapLineColor.get());
+                     outline(this.tierSide, this.tierLine);
                   } else {
                      double mix = shaded ? TIER_MIX[tier] : 0.0;
                      mix(side, this.strongSideColor.get(), mix, this.tierSide);
-                     mix(line, this.strongLineColor.get(), mix, this.tierLine);
+                     outline(this.tierSide, this.tierLine);
                   }
 
                   ChunkOutline.draw(event.renderer, rects, this.outlines[tier], y, this.tierSide, this.tierLine, ShapeMode.Both);
@@ -756,7 +736,7 @@ public class SusChunkFinderV2 extends Module {
                   this.areas.find(toScoreKeys(cells));
                }
 
-               this.tracerColor.set(line.r, line.g, line.b, 255);
+               this.tracerColor.set(side.r + (255 - side.r) / 5, side.g + (255 - side.g) / 5, side.b + (255 - side.b) / 5, 255);
                this.areas.nearest(this.mc.player.getX(), this.mc.player.getZ(), 5, this.tracerPick);
 
                for (int i = 0; i < this.tracerPick.size(); i++) {
@@ -775,6 +755,34 @@ public class SusChunkFinderV2 extends Module {
          SusChunks susChunks = Modules.get().get(SusChunks.class);
          return susChunks != null && susChunks.isActive() ? susChunks.flaggedSnapshot() : EMPTY;
       }
+   }
+
+   /** The outline of a marked chunk: its fill colour, a little lighter and fully opaque. */
+   private static void outline(Color fill, Color into) {
+      into.set(fill.r + (255 - fill.r) / 5, fill.g + (255 - fill.g) / 5, fill.b + (255 - fill.b) / 5, 255);
+   }
+
+   public enum Preset {
+      Custom(0, 0),
+      Loose(20, 1.0),
+      Normal(40, 2.0),
+      Strict(80, 4.0);
+
+      final int sensitivity;
+      final double clear;
+
+      Preset(int sensitivity, double clear) {
+         this.sensitivity = sensitivity;
+         this.clear = clear;
+      }
+   }
+
+   private int effectiveSensitivity() {
+      return this.preset.get() == Preset.Custom ? this.sensitivity.get() : this.preset.get().sensitivity;
+   }
+
+   private double effectiveClear() {
+      return this.preset.get() == Preset.Custom ? this.clearStrength.get() : this.preset.get().clear;
    }
 
    private static void mix(Color from, Color to, double t, Color into) {

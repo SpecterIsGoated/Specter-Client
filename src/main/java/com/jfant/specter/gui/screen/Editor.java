@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 abstract class Editor {
@@ -23,14 +24,30 @@ abstract class Editor {
       this.backX = rx + 4;
       this.backY = ry + 3;
       boolean overBack = Ui.in(mx, my, this.backX, this.backY, 40, 14);
-      Ui.button(ctx, "< Back", this.backX, this.backY, 40, 14, overBack);
-      Ui.text(ctx, Ui.fit(this.title, rw - 56), rx + 50, Ui.textY(ry + 3, 14), -1065473);
-      Ui.fill(ctx, rx + 4, ry + 20, rx + rw - 4, ry + 21, 1440926975);
+      Ui.button(ctx, this, "Back", this.backX, this.backY, 40, 14, overBack);
+      Ui.glyph(ctx, com.jfant.specter.render.Glyph.CHEVRON_LEFT, this.backX + 2, this.backY + 3, 8, Ui.mix(Pal.textDim, Pal.accent, Ui.hover(this, "button", overBack)));
+      Ui.text(ctx, Ui.fit(this.title, rw - 56), rx + 50, Ui.textY(ry + 3, 14), Pal.title);
+      Ui.fill(ctx, rx + 4, ry + 20, rx + rw - 4, ry + 21, Pal.divider);
       this.x = rx;
       this.y = ry + 24;
       this.w = rw;
       this.h = rh - 24;
       this.body(ctx, mx, my);
+   }
+
+   /** Body only, in a given rect (popover). */
+   final void renderBare(GuiGraphicsExtractor ctx, int rx, int ry, int rw, int rh, int mx, int my) {
+      this.x = rx;
+      this.y = ry;
+      this.w = rw;
+      this.h = rh;
+      this.body(ctx, mx, my);
+   }
+
+   final void clickBare(int mx, int my, int button) {
+      if (Ui.in(mx, my, this.x, this.y, this.w, this.h)) {
+         this.bodyClick(mx, my, button);
+      }
    }
 
    final boolean click(int mx, int my, int button) {

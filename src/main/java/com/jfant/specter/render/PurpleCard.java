@@ -1,32 +1,33 @@
 package com.jfant.specter.render;
 
+import com.jfant.specter.gui.theme.Pal;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Util;
 
 public final class PurpleCard {
-   public static final int BACKGROUND_TOP = -1438901396;
-   public static final int BACKGROUND_BOTTOM = -1205399476;
-   public static final int FRAME = -662749262;
-   public static final int FRAME_INNER = 1355258869;
-   public static final int GLARE = -1714838793;
+   // Theme colours under their old names. Not constants any more: Themes reloads them (see reload()), so read them at
+   // draw time and never copy them into a field.
+   public static int BACKGROUND_TOP = -1438901396;
+   public static int BACKGROUND_BOTTOM = -1205399476;
+   public static int FRAME = -662749262;
+   public static int FRAME_INNER = 1355258869;
+   public static int GLARE = -1714838793;
    private static final int GLARE_ALPHA = 160;
    private static final int GLARE_SWING = 72;
    private static final long SHIMMER_MS = 3200L;
-   private static final int SPARKLE = 16182527;
+
    private static final int SPARKLE_SPACING = 110;
    private static final long SPARKLE_FLARE_MS = 900L;
    private static final long SPARKLE_MIN_MS = 2800L;
    private static final long SPARKLE_MAX_MS = 6500L;
-   public static final int TITLE = -1065473;
-   public static final int LABEL = -1911561;
-   public static final int VALUE = -1;
-   public static final int DIM = -4149795;
-   public static final int DIVIDER = 1440926975;
-   public static final int INSET = -2145973978;
-   public static final int INSET_EDGE = -1333837902;
-   private static final int CLEAN_FRAME = -1197843504;
-   private static final int CLEAN_SHEEN = 385875967;
+   public static int TITLE = -1065473;
+   public static int LABEL = -1911561;
+   public static int VALUE = -1;
+   public static int DIM = -4149795;
+   public static int DIVIDER = 1440926975;
+   public static int INSET = -2145973978;
+   public static int INSET_EDGE = -1333837902;
    public static final int RADIUS = 4;
    public static final int TOP_LEFT = 1;
    public static final int TOP_RIGHT = 2;
@@ -37,6 +38,32 @@ public final class PurpleCard {
    private static QuadBatch open;
 
    private PurpleCard() {
+   }
+
+   /** Called by Pal whenever the live theme changes (also every cross-fade frame). */
+   public static void reload() {
+      BACKGROUND_TOP = Pal.bgTop;
+      BACKGROUND_BOTTOM = Pal.bgBottom;
+      FRAME = Pal.border;
+      FRAME_INNER = Pal.borderInner;
+      GLARE = Pal.a(Pal.glint, 0x99);
+      TITLE = Pal.title;
+      LABEL = Pal.text;
+      VALUE = Pal.textStrong;
+      DIM = Pal.textDim;
+      DIVIDER = Pal.divider;
+      INSET = Pal.inset;
+      INSET_EDGE = Pal.edge;
+   }
+
+   /** The theme's corner radius for big shapes (cards, panels). */
+   public static int radius() {
+      return Math.round(Pal.radius);
+   }
+
+   /** The theme's small corner radius (controls). */
+   public static int radiusSmall() {
+      return Math.round(Pal.radiusSmall);
    }
 
    public static void card(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom) {
@@ -52,12 +79,13 @@ public final class PurpleCard {
    }
 
    private static void cardShape(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom) {
-      if (Theme.clean()) {
+      if (ShapeStyle.smooth()) {
          cleanGlass(ctx, left, top, right, bottom);
       } else {
-         fillRounded(ctx, left, top, right, bottom, 4, 15, -1438901396, -1205399476);
-         strokeRounded(ctx, left, top, right, bottom, 4, -662749262, -662749262);
-         strokeRounded(ctx, left + 1, top + 1, right - 1, bottom - 1, 3, 1355258869, 1355258869);
+         int r = radius();
+         fillRounded(ctx, left, top, right, bottom, r, 15, Pal.bgTop, Pal.bgBottom);
+         strokeRounded(ctx, left, top, right, bottom, r, Pal.border, Pal.border);
+         strokeRounded(ctx, left + 1, top + 1, right - 1, bottom - 1, Math.max(0, r - 1), Pal.borderInner, Pal.borderInner);
          long now = Util.getMillis();
          int first = shimmer(now, 0);
          int second = shimmer(now, 1);
@@ -84,12 +112,13 @@ public final class PurpleCard {
    }
 
    private static void bubbleShape(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom) {
-      if (Theme.clean()) {
+      if (ShapeStyle.smooth()) {
          cleanGlass(ctx, left, top, right, bottom);
       } else {
-         fillRounded(ctx, left, top, right, bottom, 4, 15, -1438901396, -1205399476);
-         strokeRounded(ctx, left, top, right, bottom, 4, -662749262, -662749262);
-         strokeRounded(ctx, left + 1, top + 1, right - 1, bottom - 1, 3, 1355258869, 1355258869);
+         int r = radius();
+         fillRounded(ctx, left, top, right, bottom, r, 15, Pal.bgTop, Pal.bgBottom);
+         strokeRounded(ctx, left, top, right, bottom, r, Pal.border, Pal.border);
+         strokeRounded(ctx, left + 1, top + 1, right - 1, bottom - 1, Math.max(0, r - 1), Pal.borderInner, Pal.borderInner);
          long now = Util.getMillis();
          int first = shimmer(now, 0);
          int second = shimmer(now, 1);
@@ -104,10 +133,21 @@ public final class PurpleCard {
 
    private static void cleanGlass(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom) {
       int line = cleanLine(ctx);
-      SmoothShapes.fill(ctx, left, top, right, bottom, 4.0F, 15, -1438901396, -1205399476);
-      SmoothShapes.fill(ctx, left, top, right, top + (bottom - top) * 0.5F, 4.0F, 3, 385875967, 16777215);
-      SmoothShapes.ring(ctx, left, top, right, bottom, 4.0F, 0, line, -1197843504, -1197843504);
-      SmoothShapes.ring(ctx, left, top, right, bottom, 4.0F, line, 1, 1355258869, 281517045);
+      float r = Pal.radius;
+      if (Pal.shadow > 0.01F) {
+         SoftShadows.shadow(ctx, left, top, right, bottom, r, Pal.shadowSize, Pal.a(0xFF000000, Math.round(0x90 * Pal.shadow)), 1.5F, true);
+      }
+      SmoothShapes.fill(ctx, left, top, right, bottom, r, 15, Pal.bgTop, Pal.bgBottom);
+      SmoothShapes.fill(ctx, left, top, right, top + (bottom - top) * 0.5F, r, 3, Pal.sheen, Pal.sheen & 0xFFFFFF);
+      if (Pal.borderWidth > 0.0F) {
+         SmoothShapes.ring(ctx, left, top, right, bottom, r, 0, Math.max(1, Math.round(line * Pal.borderWidth)), Pal.smoothFrame, Pal.smoothFrame);
+         SmoothShapes.ring(ctx, left, top, right, bottom, r, line, 1, Pal.borderInner, Pal.a(Pal.borderInner, 0x10));
+      }
+      if (Pal.sparkles) {
+         long now = Util.getMillis();
+         int edges = 2 * (right - left + bottom - top);
+         sparkles(ctx, left, top, right, bottom, Math.clamp((long)(edges / 110), 2, 6), 2, now);
+      }
    }
 
    private static int cleanLine(GuiGraphicsExtractor ctx) {
@@ -122,7 +162,7 @@ public final class PurpleCard {
    private static int shimmer(long now, int corner) {
       double wave = Math.sin(6.283185307179586 * (now % 3200L) / 3200.0 + corner * 2.4);
       int alpha = (int)(160.0 + 72.0 * wave);
-      return alpha << 24 | 13214455;
+      return alpha << 24 | Pal.glint & 0xFFFFFF;
    }
 
    private static void sparkles(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, int count, int reach, long now) {
@@ -167,7 +207,7 @@ public final class PurpleCard {
    }
 
    private static int sparkle(float k) {
-      return Math.round(Math.clamp(k, 0.0F, 1.0F) * 255.0F) << 24 | 16182527;
+      return Math.round(Math.clamp(k, 0.0F, 1.0F) * 255.0F) << 24 | Pal.sparkle & 0xFFFFFF;
    }
 
    private static int mix(int h) {
@@ -191,7 +231,7 @@ public final class PurpleCard {
    }
 
    private static void fillRoundedShape(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, int radius, int corners, int topColor, int bottomColor) {
-      if (Theme.clean()) {
+      if (ShapeStyle.smooth()) {
          SmoothShapes.fill(ctx, left, top, right, bottom, radius, corners, topColor, bottomColor);
       } else {
          int height = bottom - top;
@@ -247,7 +287,7 @@ public final class PurpleCard {
    }
 
    private static void strokeRoundedShape(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, int radius, int topColor, int bottomColor) {
-      if (Theme.clean()) {
+      if (ShapeStyle.smooth()) {
          SmoothShapes.ring(ctx, left, top, right, bottom, radius, 0, cleanLine(ctx), topColor, bottomColor);
       } else {
          int width = right - left;
@@ -291,7 +331,7 @@ public final class PurpleCard {
    }
 
    private static void maskCornersShape(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, int radius, int color) {
-      if (Theme.clean()) {
+      if (ShapeStyle.smooth()) {
          SmoothShapes.mask(ctx, left, top, right, bottom, radius, color);
       } else {
          int r = Math.min(radius, Math.min(right - left, bottom - top) / 2);
@@ -306,6 +346,40 @@ public final class PurpleCard {
             }
          }
       }
+   }
+
+   /** Rounded box with a left-to-right gradient (Pixel shape: vertical strips). */
+   public static void fillRoundedH(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, int radius, int corners, int leftColor, int rightColor) {
+      if (ShapeStyle.smooth()) {
+         SmoothShapes.fillH(ctx, left, top, right, bottom, radius, corners, leftColor, rightColor);
+         return;
+      }
+      int w = right - left;
+      if (w <= 0) return;
+      int r = Math.min(radius, Math.min(w, bottom - top) / 2);
+      fillRounded(ctx, left, top, Math.min(right, left + Math.max(r, 1) * 2), bottom, radius, corners & 5, leftColor, leftColor);
+      fillRounded(ctx, Math.max(left, right - Math.max(r, 1) * 2), top, right, bottom, radius, corners & 10, rightColor, rightColor);
+      int from = left + Math.max(r, 1) * 2, to = right - Math.max(r, 1) * 2;
+      if (to > from) {
+         QuadBatch b = QuadBatch.colored(ctx);
+         b.hgradient(from, top, to, bottom, lerp(leftColor, rightColor, (float)(from - left) / w), lerp(leftColor, rightColor, (float)(to - left) / w));
+         b.submit(ctx);
+      }
+   }
+
+   /** A procedural icon (see {@link Glyph}). */
+   public static void glyph(GuiGraphicsExtractor ctx, Glyph glyph, float x, float y, float size, int color) {
+      if (color >>> 24 == 0) return;
+      SmoothShapes.glyph(ctx, glyph, x, y, size, color);
+   }
+
+   /** Soft shadow under a box, see {@link SoftShadows}. */
+   public static void shadow(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, float radius, float sigma, int color, float dy) {
+      SoftShadows.shadow(ctx, left, top, right, bottom, radius, sigma, color, dy, true);
+   }
+
+   public static void glow(GuiGraphicsExtractor ctx, int left, int top, int right, int bottom, float radius, float sigma, int color) {
+      SoftShadows.glow(ctx, left, top, right, bottom, radius, sigma, color);
    }
 
    public static int inset(int radius, int row) {
@@ -329,7 +403,7 @@ public final class PurpleCard {
    }
 
    private static QuadBatch openBatch(GuiGraphicsExtractor ctx) {
-      if (open == null && !Theme.clean()) {
+      if (open == null && !ShapeStyle.smooth()) {
          open = QuadBatch.colored(ctx);
          return open;
       } else {

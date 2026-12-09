@@ -79,8 +79,10 @@ public class PingSystem extends Module {
       }
    }
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Input");
+   private final SettingGroup sgPings = this.settings.createGroup("Pings");
    private final SettingGroup sgLook = this.settings.createGroup("Appearance");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
 
    private final Setting<Keybind> pingKey = this.sgGeneral
       .add(
@@ -90,7 +92,7 @@ public class PingSystem extends Module {
             .defaultValue(Keybind.fromButton(InputConstants.MOUSE_BUTTON_MIDDLE))
             .build()
       );
-   private final Setting<Boolean> replacePickBlock = this.sgGeneral
+   private final Setting<Boolean> replacePickBlock = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("replace-pick-block")
@@ -98,26 +100,19 @@ public class PingSystem extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> expires = this.sgGeneral
-      .add(
-         new BoolSetting.Builder()
-            .name("expires")
-            .description("Pings fade away after a while. Off = they stay until you ping again, remove them, or change world.")
-            .defaultValue(false)
-            .build()
-      );
-   private final Setting<Double> duration = this.sgGeneral
+   private final Setting<Double> expireAfter = this.sgPings
       .add(
          new DoubleSetting.Builder()
-            .name("duration")
-            .description("Seconds a ping stays before it fades away.")
-            .defaultValue(10.0)
-            .range(1.0, 600.0)
-            .sliderRange(2.0, 120.0)
-            .visible(this.expires::get)
+            .name("expire-after")
+            .description("Seconds a ping stays before it fades away. 0 = they stay until you ping again, remove them, or change world.")
+            .defaultValue(0.0)
+            .range(0.0, 600.0)
+            .sliderRange(0.0, 120.0)
             .build()
       );
-   private final Setting<Integer> maxDistance = this.sgGeneral
+   private Boolean oldExpires;
+   private Double oldDuration;
+   private final Setting<Integer> maxDistance = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-distance")
@@ -127,7 +122,7 @@ public class PingSystem extends Module {
             .sliderRange(16, 512)
             .build()
       );
-   private final Setting<Integer> maxPings = this.sgGeneral
+   private final Setting<Integer> maxPings = this.sgPings
       .add(
          new IntSetting.Builder()
             .name("max-pings")
@@ -137,7 +132,7 @@ public class PingSystem extends Module {
             .sliderRange(1, 10)
             .build()
       );
-   private final Setting<Boolean> entities = this.sgGeneral
+   private final Setting<Boolean> entities = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("ping-entities")
@@ -145,7 +140,7 @@ public class PingSystem extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> sound = this.sgGeneral
+   private final Setting<Boolean> sound = this.sgPings
       .add(new BoolSetting.Builder().name("sound").description("Play a soft ping sound (only you hear it).").defaultValue(true).build());
    private final Setting<SettingColor> color = this.sgLook
       .add(new ColorSetting.Builder().name("color").description("Ping colour.").defaultValue(new SettingColor(255, 196, 40, 255)).build());
@@ -157,7 +152,7 @@ public class PingSystem extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> edgeArrows = this.sgLook
+   private final Setting<Boolean> edgeArrows = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("off-screen-markers")
@@ -165,9 +160,9 @@ public class PingSystem extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> outline = this.sgLook
+   private final Setting<Boolean> outline = this.sgAdvanced
       .add(new BoolSetting.Builder().name("outline").description("Outline the exact block or mob that was pinged, through walls.").defaultValue(true).build());
-   private final Setting<Double> scale = this.sgLook
+   private final Setting<Double> scale = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("scale")
@@ -199,6 +194,19 @@ public class PingSystem extends Module {
          "ping-system",
          "Fortnite-style pings: middle-click to drop a 3D marker where you are looking. Works through Ghost Freecam. Only you see them."
       );
+      // expires (on/off) + duration became one expire-after (0 = never); a saved duration only counts when expires was on
+      this.settings.legacy("expires", tag -> {
+         this.oldExpires = tag.getBooleanOr("value", false);
+         this.applyOldExpiry();
+      });
+      this.settings.legacy("duration", tag -> {
+         this.oldDuration = tag.getDoubleOr("value", 10.0);
+         this.applyOldExpiry();
+      });
+   }
+
+   private void applyOldExpiry() {
+      if (this.oldExpires != null && this.oldExpires) this.expireAfter.set(this.oldDuration != null ? this.oldDuration : 10.0);
    }
 
    @Override
@@ -409,7 +417,7 @@ public class PingSystem extends Module {
 
    /** How long a ping lives; effectively forever when expiring is off. */
    private long lifeMs() {
-      return this.expires.get() ? (long)(this.duration.get() * 1000.0) : Long.MAX_VALUE / 4;
+      return this.expireAfter.get() > 0.0 ? (long)(this.expireAfter.get() * 1000.0) : Long.MAX_VALUE / 4;
    }
 
    // ---------------------------------------------------------------- world

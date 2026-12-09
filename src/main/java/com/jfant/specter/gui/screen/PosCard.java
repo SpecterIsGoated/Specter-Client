@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.settings.BlockPosSetting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
@@ -50,7 +51,7 @@ final class PosCard extends Card {
          this.follow();
       }
 
-      Ui.text(ctx, Ui.fit(this.label, this.w - 12), this.x + 6, this.y + 4, -1911561);
+      Ui.text(ctx, Ui.fit(this.label, this.w - 12), this.x + 6, this.y + 4, Pal.text);
       int gap = 4;
       int each = (this.w - 10 - 2 * gap) / 3;
 

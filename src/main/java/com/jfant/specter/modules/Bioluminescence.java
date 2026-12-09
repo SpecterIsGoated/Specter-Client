@@ -29,8 +29,8 @@ public class Bioluminescence extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgGlow = this.settings.createGroup("Where It Glows");
    private final SettingGroup sgColors = this.settings.createGroup("Colors");
-   private final SettingGroup sgUnder = this.settings.createGroup("Under Water");
    private final SettingGroup sgWhen = this.settings.createGroup("When");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Double> intensity = this.sgGeneral
       .add(
          new DoubleSetting.Builder()
@@ -41,7 +41,7 @@ public class Bioluminescence extends Module {
             .sliderRange(0.0, 3.0)
             .build()
       );
-   private final Setting<Integer> reach = this.sgGeneral
+   private final Setting<Integer> reach = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("reach")
@@ -51,7 +51,7 @@ public class Bioluminescence extends Module {
             .sliderRange(16, 192)
             .build()
       );
-   private final Setting<Double> waveSpeed = this.sgGeneral
+   private final Setting<Double> waveSpeed = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("movement")
@@ -126,7 +126,7 @@ public class Bioluminescence extends Module {
             .visible(() -> this.palette.get() == Bioluminescence.Palette.Custom)
             .build()
       );
-   private final Setting<Double> motes = this.sgUnder
+   private final Setting<Double> motes = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("motes")
@@ -136,7 +136,7 @@ public class Bioluminescence extends Module {
             .sliderRange(0.0, 2.0)
             .build()
       );
-   private final Setting<Double> floorGlow = this.sgUnder
+   private final Setting<Double> floorGlow = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("sea-bed-glow")
@@ -146,26 +146,17 @@ public class Bioluminescence extends Module {
             .sliderRange(0.0, 2.0)
             .build()
       );
-   private final Setting<Boolean> nightOnly = this.sgWhen
-      .add(
-         new BoolSetting.Builder()
-            .name("night-only")
-            .description("Glow only after dark, rising through dusk and fading at dawn. Off, it glows all day (it shows best in shade).")
-            .defaultValue(true)
-            .build()
-      );
    private final Setting<Double> dayLevel = this.sgWhen
       .add(
          new DoubleSetting.Builder()
             .name("day-level")
-            .description("How much of the glow is left in daylight.")
+            .description("How much of the glow is left in daylight: 0 glows only after dark (rising through dusk, fading at dawn), 1 glows all day (it shows best in shade).")
             .defaultValue(0.0)
             .range(0.0, 1.0)
             .sliderRange(0.0, 1.0)
-            .visible(this.nightOnly::get)
             .build()
       );
-   private final Setting<Boolean> caves = this.sgWhen
+   private final Setting<Boolean> caves = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("glow-in-caves")
@@ -191,6 +182,10 @@ public class Bioluminescence extends Module {
          "Water glows blue-green at night: along the shore, in drifting patches, in sparks, and in your wake. Only you see it."
       );
       instance = this;
+      // night-only (off) now means day-level 1
+      this.settings.legacy("night-only", tag -> {
+         if (!tag.getBooleanOr("value", true)) this.dayLevel.set(1.0);
+      });
    }
 
    @Override
@@ -264,7 +259,7 @@ public class Bioluminescence extends Module {
       if (shown <= 0.001F && !this.isActive()) {
          on = false;
       } else if (p.overworld) {
-         float dark = this.nightOnly.get() ? Math.max(p.night, this.dayLevel.get().floatValue()) : 1.0F;
+         float dark = Math.max(p.night, this.dayLevel.get().floatValue());
          dark = Math.max(dark, (float)this.sunless.follow(this.sunlessTarget));
          float strength = this.intensity.get().floatValue() * shown * dark;
          if (!(strength <= 0.001F)) {

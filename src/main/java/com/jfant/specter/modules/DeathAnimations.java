@@ -1,6 +1,8 @@
 package com.jfant.specter.modules;
 
 import com.jfant.specter.SpecterClientAddon;
+import com.jfant.specter.core.settings.BoolSetting;
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.events.game.GameLeftEvent;
 import com.jfant.specter.core.events.render.Render3DEvent;
 import com.jfant.specter.core.events.world.TickEvent;
@@ -82,6 +84,8 @@ public class DeathAnimations extends Module {
       );
    private final Setting<Double> glow = this.sgGeneral
       .add(new DoubleSetting.Builder().name("glow").description("Strength of the glows (frost, embers, shimmer).").defaultValue(1.0).range(0.0, 2.0).sliderRange(0.0, 2.0).build());
+   private final Setting<Boolean> themeColours = this.sgColors
+      .add(new BoolSetting.Builder().name("theme-colours").description("Take the three colours from the active theme (its accent colours) instead of the pickers below.").defaultValue(false).build());
    private final Setting<SettingColor> iceColor = this.sgColors
       .add(new ColorSetting.Builder().name("ice-colour").description("Ice Spike colour.").defaultValue(new SettingColor(150, 215, 255)).build());
    private final Setting<SettingColor> emberColor = this.sgColors
@@ -256,20 +260,32 @@ public class DeathAnimations extends Module {
       }
    }
 
+   private int ice() {
+      return this.themeColours.get() ? Pal.mix(Pal.accent, 0xFFFFFFFF, 0.45F) & 0xFFFFFF : this.iceColor.get().getPacked();
+   }
+
+   private int ember() {
+      return this.themeColours.get() ? Pal.accent & 0xFFFFFF : this.emberColor.get().getPacked();
+   }
+
+   private int water() {
+      return this.themeColours.get() ? Pal.accent2 & 0xFFFFFF : this.waterColor.get().getPacked();
+   }
+
    private void frost(Death d) {
       ParticleSystem.Spec s = this.fx.spec.reset();
       s.shape = Shapes.ID_SPARK;
       s.flags = ParticleSystem.BILLBOARD | ParticleSystem.ADDITIVE | ParticleSystem.SHRINK;
       s.life = 12 + this.random.nextInt(10);
       s.size0 = 0.08F;
-      s.color0 = Fx.alpha(this.iceColor.get().getPacked(), 230);
+      s.color0 = Fx.alpha(this.ice(), 230);
       s.spinV = 0.2F;
       double a = this.random.nextDouble() * Math.PI * 2.0;
       this.fx.spawn(d.x + Math.cos(a) * 0.4, d.y + this.random.nextDouble() * 2.0, d.z + Math.sin(a) * 0.4, 0.0, 0.01, 0.0);
    }
 
    private void shatter(Death d) {
-      int ice = this.iceColor.get().getPacked() | 0xFF000000;
+      int ice = this.ice() | 0xFF000000;
       ParticleSystem.Spec s = this.fx.spec;
       int left = d.lengthTicks - (this.ticks - d.startTick);
       // the spikes break into shards
@@ -318,8 +334,8 @@ public class DeathAnimations extends Module {
    private void releaseVoxels(Death d, float t, boolean ash) {
       ParticleSystem.Spec s = this.fx.spec;
       int left = Math.max(8, d.lengthTicks - (this.ticks - d.startTick));
-      int ember = this.emberColor.get().getPacked() | 0xFF000000;
-      int water = this.waterColor.get().getPacked() | 0xFF000000;
+      int ember = this.ember() | 0xFF000000;
+      int water = this.water() | 0xFF000000;
       for (int i = 0; i < d.voxels.count; i++) {
          if (d.released[i] || t < d.releaseAt[i]) continue;
          d.released[i] = true;
@@ -395,7 +411,7 @@ public class DeathAnimations extends Module {
    }
 
    private void drawIce(Render3DEvent e, Death d, float t) {
-      int ice = this.iceColor.get().getPacked() | 0xFF000000;
+      int ice = this.ice() | 0xFF000000;
       float g = this.glow.get().floatValue();
       if (!d.shattered) {
          float grow = Fx.easeOutBack(Mth.clamp(t / 0.28F, 0.0F, 1.0F));
@@ -436,14 +452,14 @@ public class DeathAnimations extends Module {
       float line = Mth.clamp(1.0F - (t - 0.05F) / 0.75F, 0.0F, 1.0F) * top;
       float g = this.glow.get().floatValue();
       if (line > 0.0F && t < 0.82F && g > 0.0F) {
-         int ember = this.emberColor.get().getPacked();
+         int ember = this.ember();
          Draw3D.ring(e.glowRenderer, d.x, d.y + line, d.z, 0.0, 0.42, 24, Fx.alpha(ember, (int)Math.min(255, 150 * g)), ember & 0xFFFFFF, 0.0);
          Draw3D.ring(e.glowRenderer, d.x, d.y + line + 0.02, d.z, 0.3, 0.7, 24, Fx.alpha(ember, (int)Math.min(255, 70 * g)), ember & 0xFFFFFF, 0.0);
       }
    }
 
    private void drawWater(Render3DEvent e, Death d, float t) {
-      int water = this.waterColor.get().getPacked() | 0xFF000000;
+      int water = this.water() | 0xFF000000;
       // the body turns to water from the top and slumps a little as it melts
       float tint = Mth.clamp(t / 0.35F, 0.0F, 1.0F);
       this.drawBody(e, d, Fx.lerp(water, 0xFFFFFFFF, 0.2F), tint * 0.8F, -1.0F, tint * 0.12F, 1.0F);

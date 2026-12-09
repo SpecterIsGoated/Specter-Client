@@ -57,6 +57,8 @@ public final class CaveMemory {
    }
 
    public void start() {
+      // started twice (a re-subscribe without a stop): do not leak the first thread
+      if (this.worker != null) this.worker.shutdownNow();
       this.worker = Executors.newSingleThreadExecutor(runnable -> {
          Thread thread = new Thread(runnable, "Specter " + this.name);
          thread.setDaemon(true);

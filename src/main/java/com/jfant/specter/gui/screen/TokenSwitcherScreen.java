@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.systems.accounts.Account;
 import com.jfant.specter.core.systems.accounts.AccountType;
 import com.jfant.specter.core.systems.accounts.Accounts;
@@ -127,7 +128,7 @@ public final class TokenSwitcherScreen extends Screen {
          this.minecraft.execute(() -> {
             this.busy = false;
             if (!valid) {
-               this.say("That token was rejected (expired or invalid). Nothing was saved.", 0xFFFF6B6B);
+               this.say("That token was rejected (expired or invalid). Nothing was saved.", Pal.danger);
                return;
             }
             for (Account<?> existing : Accounts.get()) {
@@ -137,7 +138,7 @@ public final class TokenSwitcherScreen extends Screen {
                }
             }
             Accounts.get().add(account);
-            this.say("Added " + account.getUsername() + ".", 0xFF7CFF9A);
+            this.say("Added " + account.getUsername() + ".", Pal.success);
          });
       });
    }
@@ -157,7 +158,7 @@ public final class TokenSwitcherScreen extends Screen {
          this.minecraft.execute(() -> {
             this.busy = false;
             if (!fetched) {
-               this.say("Could not log in as " + account.getUsername() + " - its token has expired or was revoked.", 0xFFFF6B6B);
+               this.say("Could not log in as " + account.getUsername() + " - its token has expired or was revoked.", Pal.danger);
                return;
             }
             boolean loggedIn;
@@ -167,19 +168,19 @@ public final class TokenSwitcherScreen extends Screen {
                loggedIn = false;
             }
             if (!loggedIn) {
-               this.say("Login failed for " + account.getUsername() + "; your session was not changed.", 0xFFFF6B6B);
+               this.say("Login failed for " + account.getUsername() + "; your session was not changed.", Pal.danger);
                return;
             }
             Accounts.get().save();
             String note = this.minecraft.level != null ? " Rejoin for servers to see it." : "";
-            this.say("Now playing as " + account.getUsername() + "." + note, 0xFF7CFF9A);
+            this.say("Now playing as " + account.getUsername() + "." + note, Pal.success);
          });
       });
    }
 
    @Override
    public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-      ctx.fill(0, 0, this.width, this.height, 0xB8100818);
+      ctx.fill(0, 0, this.width, this.height, Pal.a(Pal.mix(Pal.bgBottom, 0xFF000000, 0.5F), 0xB8));
       int l = this.left(), t = this.top();
       int bottom = this.listTop() + this.visibleRows() * ROW + 8;
       PurpleCard.card(ctx, l, t, l + WIDTH, bottom + 72);
@@ -200,9 +201,9 @@ public final class TokenSwitcherScreen extends Screen {
          int y = top + i * ROW;
          boolean active = this.isActive(a);
          boolean over = mouseX >= l + 4 && mouseX < l + WIDTH - 4 && mouseY >= y && mouseY < y + ROW - 2;
-         PurpleCard.fillRounded(ctx, l + 4, y, l + WIDTH - 4, y + ROW - 2, 3, 15, active ? 0x4060FF90 : (over ? 0x24FFFFFF : 0x12FFFFFF), active ? 0x3060FF90 : (over ? 0x18FFFFFF : 0x0CFFFFFF));
-         CardText.draw(ctx, a.getUsername(), l + 10, y + 3, active ? 0xFF8CFFB0 : PurpleCard.VALUE, true);
-         CardText.draw(ctx, a.getType().name() + (active ? "  • ACTIVE" : ""), l + 10, y + 12, active ? 0xFF8CFFB0 : PurpleCard.DIM, true);
+         PurpleCard.fillRounded(ctx, l + 4, y, l + WIDTH - 4, y + ROW - 2, 3, 15, active ? Pal.a(Pal.success, 0x40) : (over ? Pal.wash : Pal.card), active ? Pal.a(Pal.success, 0x30) : (over ? Pal.fade(Pal.wash, 0.66F) : Pal.fade(Pal.card, 0.7F)));
+         CardText.draw(ctx, a.getUsername(), l + 10, y + 3, active ? Pal.success : PurpleCard.VALUE, true);
+         CardText.draw(ctx, a.getType().name() + (active ? "  • ACTIVE" : ""), l + 10, y + 12, active ? Pal.success : PurpleCard.DIM, true);
          this.rowButton(ctx, l + WIDTH - 104, y + 3, "Switch", !active && !this.busy, mouseX, mouseY);
          this.rowButton(ctx, l + WIDTH - 52, y + 3, "Remove", !this.busy, mouseX, mouseY);
       }
@@ -216,8 +217,8 @@ public final class TokenSwitcherScreen extends Screen {
 
    private void rowButton(GuiGraphicsExtractor ctx, int x, int y, String label, boolean enabled, int mx, int my) {
       boolean over = enabled && mx >= x && mx < x + 46 && my >= y && my < y + 14;
-      PurpleCard.fillRounded(ctx, x, y, x + 46, y + 14, 3, 15, enabled ? (over ? 0x70A070FF : 0x50806AD0) : 0x20FFFFFF, enabled ? (over ? 0x60A070FF : 0x40806AD0) : 0x18FFFFFF);
-      CardText.draw(ctx, label, x + 23 - CardText.width(label) / 2.0F, y + 3, enabled ? 0xFFFFFFFF : 0x80FFFFFF, true);
+      PurpleCard.fillRounded(ctx, x, y, x + 46, y + 14, 3, 15, enabled ? (over ? Pal.buttonHover : Pal.buttonTop) : Pal.card, enabled ? (over ? Pal.buttonTop : Pal.buttonBottom) : Pal.fade(Pal.card, 0.75F));
+      CardText.draw(ctx, label, x + 23 - CardText.width(label) / 2.0F, y + 3, enabled ? Pal.textStrong : Pal.a(Pal.textStrong, 0x80), true);
    }
 
    @Override

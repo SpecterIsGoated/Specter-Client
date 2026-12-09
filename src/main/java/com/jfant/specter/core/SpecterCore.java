@@ -58,23 +58,40 @@ public class SpecterCore implements ClientModInitializer {
 
     public static Minecraft mc;
     public static final IEventBus EVENT_BUS = new EventBus();
-    public static final File FOLDER = FabricLoader.getInstance().getGameDir().resolve(MOD_ID).toFile();
+    public static final File FOLDER = gameFolder();
     public static final Logger LOG;
 
     static {
-        MOD_META = FabricLoader.getInstance().getModContainer(MOD_ID).orElseThrow().getMetadata();
+        // A plain unit test has no Fabric loader: fall back to dummies so a Module can still be constructed there
+        MOD_META = loadMeta();
 
-        NAME = MOD_META.getName();
+        NAME = MOD_META != null ? MOD_META.getName() : "Specter";
         LOG = LoggerFactory.getLogger(NAME);
 
-        String versionString = MOD_META.getVersion().getFriendlyString();
+        String versionString = MOD_META != null ? MOD_META.getVersion().getFriendlyString() : "0.0.0";
         if (versionString.contains("-")) versionString = versionString.split("-")[0];
         if (versionString.contains("+")) versionString = versionString.split("\\+")[0];
         // When building and running through IntelliJ and not Gradle it doesn't replace the version so just use a dummy
         if (versionString.equals("${version}")) versionString = "0.0.0";
 
         VERSION = new Version(versionString);
-        BUILD_NUMBER = MOD_META.getCustomValue(SpecterCore.MOD_ID + ":build_number").getAsString();
+        BUILD_NUMBER = MOD_META != null ? MOD_META.getCustomValue(SpecterCore.MOD_ID + ":build_number").getAsString() : "0";
+    }
+
+    private static ModMetadata loadMeta() {
+        try {
+            return FabricLoader.getInstance().getModContainer(MOD_ID).orElseThrow().getMetadata();
+        } catch (RuntimeException e) {
+            return null; // loader not started (unit tests)
+        }
+    }
+
+    private static File gameFolder() {
+        try {
+            return FabricLoader.getInstance().getGameDir().resolve(MOD_ID).toFile();
+        } catch (RuntimeException e) {
+            return new File(MOD_ID); // loader not started (unit tests)
+        }
     }
 
     @Override
@@ -126,6 +143,9 @@ public class SpecterCore implements ClientModInitializer {
 
         // Load configs
         Systems.load();
+
+        // Themes: world look (needs modules and config loaded)
+        com.jfant.specter.gui.theme.Themes.afterLoad();
 
         // Dev runs only: -Dspecter.devOn=atmosphere,skybox switches modules on at start (never set in a real launch)
         String devOn = System.getProperty("specter.devOn");

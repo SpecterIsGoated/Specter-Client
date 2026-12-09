@@ -17,6 +17,7 @@ public abstract class GameRendererMixin {
    )
    private void specter$frame(CallbackInfo ci) {
       Motion.frame();
+      com.jfant.specter.gui.theme.Themes.frame();
    }
 
    /** Donut Phone: one animation step per frame, before the GUI is extracted (the 3D phone and its interface must agree). */

@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.anim.Channel;
 import com.jfant.specter.anim.Motion;
 import com.jfant.specter.anim.Spec;
@@ -35,6 +36,18 @@ final class Scroll {
       }
    }
 
+   /** Scrolls to an offset (glides when smooth scrolling is on). */
+   void to(int offset) {
+      this.offset = offset;
+      this.clamp();
+      this.lastMoved = Motion.now();
+   }
+
+   /** Where the scroll is heading (not where it is drawn this frame). */
+   int target() {
+      return (int)Math.round(this.offset);
+   }
+
    void reset() {
       this.offset = 0.0;
       this.shown.set(0.0);
@@ -62,12 +75,12 @@ final class Scroll {
    void bar(GuiGraphicsExtractor ctx, int right, int top, int height) {
       if (this.max() > 0) {
          boolean wanted = Motion.now() - this.lastMoved < 0.9 || !this.shown.resting();
-         float lit = this.bar.to(wanted ? 1.0 : 0.0, wanted ? Spec.TINT : Spec.TINT.scaled(3.0)).getF();
+         float lit = this.bar.to(wanted ? 1.0 : 0.0, wanted ? Spec.TINT : Spec.TINT_SLOW).getF();
          float a = 0.3F + 0.7F * lit;
          int thumb = Math.max(10, height * this.view / this.content);
          double at = Math.max(0.0, Math.min(this.shown.get(), (double)this.max()));
          int y = top + (int)((height - thumb) * (at / this.max()));
-         PurpleCard.fillRounded(ctx, right - 3, y, right, y + thumb, 1, 15, Ui.alpha(-1595749121, a), Ui.alpha(1893911807, a));
+         PurpleCard.fillRounded(ctx, right - 3, y, right, y + thumb, 1, 15, Ui.alpha(Pal.scrollbar, a), Ui.alpha(Pal.fade(Pal.scrollbar, 0.7F), a));
       }
    }
 }

@@ -26,7 +26,8 @@ import net.minecraft.world.phys.Vec3;
  * own facing), and the camera never pushes into walls unless you allow it.
  */
 public class AutoCliper extends Module {
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Orbit");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Double> speed = this.sgGeneral
       .add(new DoubleSetting.Builder().name("rotation-speed").description("Degrees per second around you. Negative goes the other way.").defaultValue(12.0).range(-90.0, 90.0).sliderRange(-45.0, 45.0).build());
    private final Setting<Double> spiral = this.sgGeneral
@@ -37,9 +38,9 @@ public class AutoCliper extends Module {
       .add(new DoubleSetting.Builder().name("height-wave").description("How much the height rises and falls along the way.").defaultValue(0.6).range(0.0, 32.0).sliderRange(0.0, 16.0).build());
    private final Setting<Double> distance = this.sgGeneral
       .add(new DoubleSetting.Builder().name("distance").description("Starting distance from you in blocks (scroll changes it).").defaultValue(5.0).range(1.0, 256.0).sliderRange(1.0, 128.0).build());
-   private final Setting<Double> minDistance = this.sgGeneral
+   private final Setting<Double> minDistance = this.sgAdvanced
       .add(new DoubleSetting.Builder().name("min-distance").description("Closest scrolling can bring it.").defaultValue(2.0).range(0.5, 64.0).sliderRange(0.5, 32.0).build());
-   private final Setting<Double> maxDistance = this.sgGeneral
+   private final Setting<Double> maxDistance = this.sgAdvanced
       .add(new DoubleSetting.Builder().name("max-distance").description("Furthest scrolling can take it.").defaultValue(128.0).range(2.0, 256.0).sliderRange(2.0, 256.0).build());
    private final Setting<Boolean> scroll = this.sgGeneral
       .add(new BoolSetting.Builder().name("scroll-zoom").description("Scroll moves the camera closer/further (instead of changing the hotbar slot).").defaultValue(true).build());

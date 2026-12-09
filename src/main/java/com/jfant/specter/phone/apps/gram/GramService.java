@@ -264,40 +264,85 @@ public final class GramService {
       return onMain(this.authed(() -> this.call("POST", "/v1/gram/notifications/read", "{}", true)));
    }
 
-   /** Posts an image (JPEG or PNG bytes) with a caption. */
-   public CompletableFuture<JsonObject> upload(byte[] image, String mime, String caption) {
+   /**
+    * A capture ticket for a photo the camera just took ({@code width} x {@code height} = the game frame). The server
+    * answers with the exact size the post must be; a post without a fresh ticket of its own is refused (camera only).
+    */
+   public CompletableFuture<JsonObject> captureTicket(int width, int height) {
+      JsonObject body = new JsonObject();
+      body.addProperty("width", width);
+      body.addProperty("height", height);
+      return onMain(this.authed(() -> this.call("POST", "/v1/gram/capture", body.toString(), true)));
+   }
+
+   /** Posts a camera photo (the phone's JPEG) with a caption and the capture ticket it was taken with. */
+   public CompletableFuture<JsonObject> upload(byte[] image, String mime, String caption, String capture) {
       return onMain(this.authed(() -> {
-         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(SERVER + "/v1/gram/posts"))
-            .timeout(Duration.ofSeconds(40))
-            .header("content-type", mime)
-            .header("authorization", "Bearer " + this.token)
-            .header("x-specter-client", "specter/" + SpecterCore.VERSION)
-            .header("x-gram-caption", URLEncoder.encode(caption, StandardCharsets.UTF_8).replace("+", "%20"))
-            .POST(HttpRequest.BodyPublishers.ofByteArray(image));
-         return this.send(b.build());
+         String encoded = URLEncoder.encode(caption, StandardCharsets.UTF_8).replace("+", "%20");
+         return this.send(this.request("POST", "/v1/gram/posts", image, mime, true, Duration.ofSeconds(40), "x-gram-capture", capture, "x-gram-caption", encoded));
       }));
    }
 
    /** Raw image bytes of a post (not moved to the game thread: the caller decodes off-thread). */
    public CompletableFuture<byte[]> image(String postId) {
-      HttpRequest req = HttpRequest.newBuilder(URI.create(SERVER + "/v1/gram/image/" + postId)).timeout(Duration.ofSeconds(20)).GET().build();
+      HttpRequest req = this.request("GET", "/v1/gram/image/" + postId, null, null, false, Duration.ofSeconds(20));
       return this.http.sendAsync(req, HttpResponse.BodyHandlers.ofByteArray()).thenApply(r -> {
+         this.learnClock(r);
          if (r.statusCode() != 200) throw new GramException(r.statusCode(), "image", "Image unavailable", null);
          return r.body();
       });
    }
 
    private CompletableFuture<JsonObject> call(String method, String path, @Nullable String json, boolean auth) {
-      HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(SERVER + path)).timeout(Duration.ofSeconds(15))
+      byte[] body = json == null ? null : json.getBytes(StandardCharsets.UTF_8);
+      return this.send(this.request(method, path, body, json == null ? null : "application/json", auth, Duration.ofSeconds(15)));
+   }
+
+   // ============================================================================================== signing
+
+   /** Server time minus ours (from the Date header of the last answer), so a wrong PC clock doesn't break signing. */
+   private volatile long clockOffset;
+
+   private void learnClock(HttpResponse<?> r) {
+      r.headers().firstValue("date").ifPresent(d -> {
+         try {
+            long server = java.time.ZonedDateTime.parse(d, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond();
+            this.clockOffset = server - System.currentTimeMillis() / 1000;
+         } catch (RuntimeException ignored) {
+         }
+      });
+   }
+
+   /**
+    * Builds a DonutGram request signed with this build's key: X-Gram-Ts + X-Gram-Sig = HMAC-SHA256 over the method,
+    * path, time, body hash, sign-in token hash, capture ticket and caption (the server's gramcamera.js checks the
+    * same text). Only official release builds carry the key, so the server can refuse anything else.
+    */
+   private HttpRequest request(String method, String path, @Nullable byte[] body, @Nullable String contentType, boolean auth, Duration timeout, String... extra) {
+      HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(SERVER + path)).timeout(timeout)
          .header("x-specter-client", "specter/" + SpecterCore.VERSION);
-      if (auth && this.token != null) b.header("authorization", "Bearer " + this.token);
-      if (json != null) b.header("content-type", "application/json");
-      b.method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
-      return this.send(b.build());
+      String authorization = auth && this.token != null ? "Bearer " + this.token : "";
+      if (!authorization.isEmpty()) b.header("authorization", authorization);
+      if (contentType != null) b.header("content-type", contentType);
+      String capture = "", caption = "";
+      for (int i = 0; i + 1 < extra.length; i += 2) {
+         b.header(extra[i], extra[i + 1]);
+         if (extra[i].equals("x-gram-capture")) capture = extra[i + 1];
+         if (extra[i].equals("x-gram-caption")) caption = extra[i + 1];
+      }
+      long ts = System.currentTimeMillis() / 1000 + this.clockOffset;
+      byte[] key = GramClientKey.key();
+      if (key.length > 0) {
+         String text = GramSigning.text(method, path, ts, body == null ? new byte[0] : body, authorization, capture, caption);
+         b.header("x-gram-ts", Long.toString(ts)).header("x-gram-sig", GramSigning.sign(key, text));
+      }
+      b.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
+      return b.build();
    }
 
    private CompletableFuture<JsonObject> send(HttpRequest req) {
       return this.http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(r -> {
+         this.learnClock(r);
          JsonObject body = null;
          try {
             JsonElement e = JsonParser.parseString(r.body());

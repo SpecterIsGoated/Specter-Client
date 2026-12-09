@@ -23,7 +23,7 @@ import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.utils.misc.Keybind;
 import com.jfant.specter.notify.Notifications;
 import com.jfant.specter.pvp.Hands;
-import com.jfant.specter.pvp.PvpLock;
+import com.jfant.specter.pvp.ActionClaim;
 import com.jfant.specter.pvp.SlotReturn;
 import java.util.Random;
 import meteordevelopment.orbit.EventHandler;
@@ -50,6 +50,7 @@ public class AutoInvisibility extends Module {
    private final SettingGroup sgInventory = this.settings.createGroup("Inventory");
    private final SettingGroup sgAim = this.settings.createGroup("Aim");
    private final SettingGroup sgPause = this.settings.createGroup("Pause");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<AutoInvisibility.Activation> activation = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("activation"))
@@ -96,7 +97,7 @@ public class AutoInvisibility extends Module {
                .defaultValue(AutoInvisibility.Kind.Splash))
             .build()
       );
-   private final Setting<Integer> maxTries = this.sgGeneral
+   private final Setting<Integer> maxTries = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-tries")
@@ -106,7 +107,7 @@ public class AutoInvisibility extends Module {
             .sliderRange(1, 5)
             .build()
       );
-   private final Setting<Integer> retryPause = this.sgGeneral
+   private final Setting<Integer> retryPause = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("retry-pause")
@@ -141,7 +142,7 @@ public class AutoInvisibility extends Module {
                .defaultValue(AutoInvisibility.Method.OpenInventory))
             .build()
       );
-   private final Setting<Integer> moveDelay = this.sgInventory
+   private final Setting<Integer> moveDelay = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("move-delay")
@@ -151,23 +152,14 @@ public class AutoInvisibility extends Module {
             .sliderRange(0, 300)
             .build()
       );
-   private final Setting<Boolean> randomize = this.sgInventory
-      .add(
-         new BoolSetting.Builder()
-            .name("randomize-timings")
-            .description("Draw each inventory wait fresh around move-delay, never the same twice in a row.")
-            .defaultValue(true)
-            .build()
-      );
-   private final Setting<Integer> variation = this.sgInventory
+   private final Setting<Integer> variation = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("timing-variation")
-            .description("How far each inventory wait may stray from move-delay, in percent.")
+            .description("How far each inventory wait may stray from move-delay, in percent, never the same twice in a row. 0 = always exactly move-delay.")
             .defaultValue(30)
             .range(0, 60)
             .sliderRange(0, 60)
-            .visible(this.randomize::get)
             .build()
       );
    private final Setting<Double> aimPitch = this.sgAim
@@ -180,7 +172,7 @@ public class AutoInvisibility extends Module {
             .sliderRange(50.0, 90.0)
             .build()
       );
-   private final Setting<Double> aimSpeed = this.sgAim
+   private final Setting<Double> aimSpeed = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("aim-speed")
@@ -200,7 +192,7 @@ public class AutoInvisibility extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> damagePause = this.sgPause
+   private final Setting<Double> damagePause = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("damage-pause")
@@ -246,6 +238,10 @@ public class AutoInvisibility extends Module {
          "auto-invisibility",
          "Keeps you invisible: brings an invisibility potion to your hotbar, looks down and throws it, checks the server gave you the effect, and throws the next one before it runs out."
       );
+      // randomize-timings (on/off) folded into timing-variation (0 = off)
+      this.settings.legacy("randomize-timings", tag -> {
+         if (!tag.getBooleanOr("value", true)) this.variation.set(0);
+      });
    }
 
    @Override
@@ -265,7 +261,7 @@ public class AutoInvisibility extends Module {
       InvSync.cancel(this);
       this.releaseUse();
       this.slots.restore(true);
-      PvpLock.release(this);
+      ActionClaim.release(this);
       if (this.aim != null) {
          this.aim.stop();
       }
@@ -279,7 +275,7 @@ public class AutoInvisibility extends Module {
       InvSync.cancel(this);
       this.holdingUse = false;
       this.slots.forget();
-      PvpLock.release(this);
+      ActionClaim.release(this);
       if (this.aim != null) {
          this.aim.stop();
       }
@@ -332,7 +328,7 @@ public class AutoInvisibility extends Module {
          } else {
             this.playerId = player.getId();
             long now = System.nanoTime();
-            this.timing.configure(this.randomize.get(), this.variation.get().intValue());
+            this.timing.configure(this.variation.get() > 0, this.variation.get().intValue());
             if (this.aim != null) {
                this.aim.setSpeed(this.aimSpeed.get());
             }
@@ -405,7 +401,7 @@ public class AutoInvisibility extends Module {
                   }
 
                   this.missingNotified = false;
-                  if (!InvSync.busyByOther(this) && !PvpLock.heldByOther(this)) {
+                  if (!InvSync.busyByOther(this) && !ActionClaim.heldByOther(this)) {
                      this.keyRequest = false;
                      this.effectBefore = remaining;
                      if (hotbar >= 0) {
@@ -452,7 +448,7 @@ public class AutoInvisibility extends Module {
    private void selecting(LocalPlayer player, long now) {
       if (!this.isPotion(player.getInventory().getItem(this.potionSlot))) {
          this.fail("The potion moved", true);
-      } else if (!PvpLock.acquire(this)) {
+      } else if (!ActionClaim.acquire(this)) {
          if (now - this.stateSince > 3000000000L) {
             this.fail("Another module kept the hotbar", true);
          }
@@ -479,7 +475,7 @@ public class AutoInvisibility extends Module {
       if (this.mc.gui.screen() == null && this.slots.holding()) {
          boolean settled = this.aim.arrived(this.mc) || now - this.stateSince > 1500000000L;
          if (settled && !(player.getXRot() < this.aimPitch.get() - 15.0)) {
-            if (!PvpLock.actedThisTick()) {
+            if (!ActionClaim.actedThisTick()) {
                ItemStack stack = player.getMainHandItem();
                if (this.isPotion(stack) && !Hands.coolingDown(stack)) {
                   this.thrownAt = System.nanoTime();
@@ -510,12 +506,12 @@ public class AutoInvisibility extends Module {
             this.confirmed = false;
             this.enter(AutoInvisibility.State.CONFIRMING, "Confirming");
          }
-      } else if (!PvpLock.actedThisTick() && !player.isUsingItem()) {
+      } else if (!ActionClaim.actedThisTick() && !player.isUsingItem()) {
          if (!this.isPotion(player.getMainHandItem())) {
             this.fail("The potion is not in your hand", true);
          } else {
             this.mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
-            PvpLock.claimTick();
+            ActionClaim.claimTick();
             if (!player.isUsingItem()) {
                this.fail("The potion could not be drunk", false);
             } else {
@@ -574,7 +570,7 @@ public class AutoInvisibility extends Module {
       this.aim.stop();
       this.viewSaved = false;
       this.slots.restore(true);
-      PvpLock.release(this);
+      ActionClaim.release(this);
       if (this.putBack.get() && this.movedFrom >= 0 && this.mc.player != null) {
          Inventory inventory = this.mc.player.getInventory();
          int from = this.movedFrom;
@@ -624,7 +620,7 @@ public class AutoInvisibility extends Module {
       }
 
       this.slots.restore(true);
-      PvpLock.release(this);
+      ActionClaim.release(this);
       this.viewSaved = false;
       this.movedFrom = -1;
       this.enter(AutoInvisibility.State.IDLE, why);
@@ -638,7 +634,7 @@ public class AutoInvisibility extends Module {
       }
 
       this.slots.forget();
-      PvpLock.release(this);
+      ActionClaim.release(this);
       this.viewSaved = false;
       this.movedFrom = -1;
       this.enter(AutoInvisibility.State.IDLE, why);
@@ -664,7 +660,7 @@ public class AutoInvisibility extends Module {
          return "Paused: spectator";
       } else if (this.pauseUsing.get() && player.isUsingItem()) {
          return "Paused: using an item";
-      } else if (AutoInput.physicallyHeld(this.mc.options.keyAttack) && PvpLock.actedThisTick()) {
+      } else if (AutoInput.physicallyHeld(this.mc.options.keyAttack) && ActionClaim.actedThisTick()) {
          return "Paused: clicking";
       } else {
          double pause = this.damagePause.get();

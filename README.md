@@ -1,23 +1,23 @@
-# Specter Client 0.93.5 for Minecraft 26.3
+# Specter Client 3.0.0 for Minecraft 26.3
 
-This is a port of Specter Client 0.93.5 from Minecraft 1.21.11 to Minecraft 26.3 (Fabric).
-It was rebuilt from the decompiled 1.21.11 release jar. Specter is a fork of
+Specter is a Fabric utility client for Minecraft 26.3. It is a fork of
 [Meteor Client](https://github.com/MeteorDevelopment/meteor-client) and is licensed **GPL-3.0-only** (see `LICENSE`).
 
 ## Download
-**[⬇ specter-0.93.5+26.3.jar](https://github.com/doyledrew-byte/specter-26.3/raw/main/download/specter-0.93.5+26.3.jar)**
-(about 13 MB). Put it in your `mods` folder. Its SHA-256 checksum is in
-[`download/specter-0.93.5+26.3.jar.sha256`](download/specter-0.93.5+26.3.jar.sha256).
+**[⬇ Latest release](https://github.com/SpecterIsGoated/Specter-Client/releases/latest)**: `SpecterV3.0.0+26.3-RELEASE.jar`.
+Put it in your `mods` folder. The SHA-256 checksum is in the release notes.
 
 ## Requirements
-- Minecraft 26.3, Fabric Loader 0.19.5 or newer
-- Java 25
+- Minecraft 26.3, Fabric Loader 0.19.5 or newer, Java 25
+- Fabric API (recommended)
+- Litematica 0.29.1 + MaLiLib 0.30.2 for 26.3, only for the Schematic Builder and Auto Area Miner (Specter+)
+- Recommended for privacy: Exploit Preventer or OpSec
 
 ## Building
 ```
 ./gradlew build        # Windows: gradlew.bat build
 ```
-The output is `build/libs/specter-0.93.5+26.3.jar`.
+The output is `build/libs/specter-3.0.0+26.3.jar`.
 
 Any Java version that can start Gradle is enough (Java 17 or newer). The build itself needs Java 25, because Fabric
 Loom 1.19 only runs on it. Gradle handles that on its own (see `gradle/gradle-daemon-jvm.properties`): it uses an

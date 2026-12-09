@@ -1,5 +1,6 @@
 package com.jfant.specter.gui.screen;
 
+import com.jfant.specter.gui.theme.Pal;
 import com.jfant.specter.core.settings.ModuleListSetting;
 import com.jfant.specter.core.systems.modules.Module;
 import com.jfant.specter.core.systems.modules.Modules;
@@ -54,7 +55,7 @@ final class ModuleListEditor extends Editor {
             Module module = this.shown.get(i);
             boolean hover = overRegion && Ui.in(mx, my, this.x + 6, ry, this.w - 16, 18);
             Ui.box(ctx, this.x + 6, ry, this.w - 16, 18, hover);
-            Ui.text(ctx, Ui.fit(module.title, this.w - 16 - 40), this.x + 12, Ui.textY(ry, 18), -1);
+            Ui.text(ctx, Ui.fit(module.title, this.w - 16 - 40), this.x + 12, Ui.textY(ry, 18), Pal.textStrong);
             Ui.knobSwitch(ctx, this.x + this.w - 10 - 24, ry + 4, this.setting.get().contains(module));
             if (hover) {
                Ui.hint = module.description;

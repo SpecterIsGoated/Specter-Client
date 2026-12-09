@@ -93,6 +93,19 @@ public abstract class PhoneApplication {
       return false;
    }
 
+   /** A key going up (only sent to apps that {@link #wantsKeyboard()}). */
+   public boolean keyReleased(int key, int modifiers) {
+      return false;
+   }
+
+   /**
+    * True while the app takes the whole keyboard (a web page with focus): Backspace and the open key reach the app
+    * instead of meaning "back" and "put the phone away". Esc still puts the phone away.
+    */
+   public boolean wantsKeyboard() {
+      return false;
+   }
+
    /** The back button: go back inside the app and return true, or return false to let the phone go home. */
    public boolean back() {
       return false;

@@ -24,6 +24,7 @@ public class Crosshair extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgColors = this.settings.createGroup("Colors");
    private final SettingGroup sgFeedback = this.settings.createGroup("Feedback");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Crosshair.Style> style = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("style"))
@@ -41,11 +42,11 @@ public class Crosshair extends Module {
             .sliderRange(1, 12)
             .build()
       );
-   private final Setting<Integer> gap = this.sgGeneral
+   private final Setting<Integer> gap = this.sgAdvanced
       .add(new IntSetting.Builder().name("gap").description("Space left in the middle, in GUI pixels.").defaultValue(2).range(0, 12).sliderRange(0, 8).build());
-   private final Setting<Integer> thickness = this.sgGeneral
+   private final Setting<Integer> thickness = this.sgAdvanced
       .add(new IntSetting.Builder().name("thickness").description("Line thickness, in GUI pixels.").defaultValue(1).range(1, 4).sliderRange(1, 4).build());
-   private final Setting<Boolean> dot = this.sgGeneral
+   private final Setting<Boolean> dot = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("center-dot")
@@ -92,7 +93,7 @@ public class Crosshair extends Module {
       );
    private final Setting<Boolean> hitMarker = this.sgFeedback
       .add(new BoolSetting.Builder().name("hit-marker").description("Flash the hit colour and an X when you hit something.").defaultValue(true).build());
-   private final Setting<Integer> hitTime = this.sgFeedback
+   private final Setting<Integer> hitTime = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("hit-time")
@@ -139,8 +140,12 @@ public class Crosshair extends Module {
                c = argb(this.targetColor.get());
             }
 
+            // the hit flash eases back to the normal colour and the X opens outward while it fades
+            float hitEase = 1.0F;
             if (hit) {
-               c = argb(this.hitColor.get());
+               float p = Math.min(1.0F, (float)sinceHit / this.hitTime.get().intValue());
+               hitEase = 1.0F - (1.0F - p) * (1.0F - p) * (1.0F - p);
+               c = mixArgb(argb(this.hitColor.get()), c, hitEase);
             }
 
             int s = this.size.get();
@@ -184,12 +189,13 @@ public class Crosshair extends Module {
             }
 
             if (hit) {
-               int in = g + 2;
+               int in = g + 2 + Math.round(hitEase * 3.0F);
                int out = in + Math.max(2, s / 2 + 1);
-               this.line(ctx, cx - in, cy - in, cx - out, cy - out, 1, c);
-               this.line(ctx, cx + in, cy - in, cx + out, cy - out, 1, c);
-               this.line(ctx, cx - in, cy + in, cx - out, cy + out, 1, c);
-               this.line(ctx, cx + in, cy + in, cx + out, cy + out, 1, c);
+               int x = fadeArgb(argb(this.hitColor.get()), 1.0F - hitEase);
+               this.line(ctx, cx - in, cy - in, cx - out, cy - out, 1, x);
+               this.line(ctx, cx + in, cy - in, cx + out, cy - out, 1, x);
+               this.line(ctx, cx - in, cy + in, cx - out, cy + out, 1, x);
+               this.line(ctx, cx + in, cy + in, cx + out, cy + out, 1, x);
             }
          }
       }
@@ -288,6 +294,20 @@ public class Crosshair extends Module {
 
    private static int argb(SettingColor c) {
       return c.a << 24 | c.r << 16 | c.g << 8 | c.b;
+   }
+
+   private static int mixArgb(int a, int b, float t) {
+      int out = 0;
+      for (int shift = 24; shift >= 0; shift -= 8) {
+         int x = a >>> shift & 255;
+         int y = b >>> shift & 255;
+         out |= Math.round(x + (y - x) * t) << shift;
+      }
+      return out;
+   }
+
+   private static int fadeArgb(int c, float k) {
+      return Math.round((c >>> 24) * Math.max(0.0F, Math.min(1.0F, k))) << 24 | c & 16777215;
    }
 
    private static int dim(int c) {

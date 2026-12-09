@@ -65,12 +65,12 @@ public class StaffWatch extends Module {
    private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
    private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgPosition = this.settings.createGroup("Position");
-   private final SettingGroup sgWebhook = this.settings.createGroup("Webhook");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Boolean> developers = this.sgGeneral
       .add(new BoolSetting.Builder().name("developers").description("Show the owner and developers.").defaultValue(true).build());
    private final Setting<Boolean> staffShown = this.sgGeneral
       .add(new BoolSetting.Builder().name("staff").description("Show admins, mods and helpers, senior ones included.").defaultValue(true).build());
-   private final Setting<Integer> keepLeft = this.sgGeneral
+   private final Setting<Integer> keepLeft = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("keep-left")
@@ -80,7 +80,7 @@ public class StaffWatch extends Module {
             .sliderRange(0, 300)
             .build()
       );
-   private final Setting<Boolean> serverNames = this.sgGeneral
+   private final Setting<Boolean> serverNames = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("server-names")
@@ -118,7 +118,7 @@ public class StaffWatch extends Module {
             .defaultValue(true)
             .build()
       );
-   private final WebhookSettings webhook = new WebhookSettings(this.sgWebhook, "Staff Watch");
+   private final WebhookSettings webhook = new WebhookSettings(this.sgAdvanced, "Staff Watch");
    private final CardSpot spot = new CardSpot(this, this.sgPosition, Corner.TopRight, 4, 105);
    private final Setting<Double> scale = this.sgPosition
       .add(
@@ -369,7 +369,7 @@ public class StaffWatch extends Module {
             this.sorted.clear();
             this.sorted.addAll(this.people.values());
             this.sorted.sort(ORDER);
-            if (!this.sorted.isEmpty() || !this.hideWhenClear.get()) {
+            if (!this.sorted.isEmpty() || !this.hideWhenClear.get() || CardSpot.previewing()) {
                long now = System.currentTimeMillis();
                GuiGraphicsExtractor ctx = event.graphics;
                Font tr = this.mc.font;
@@ -415,14 +415,14 @@ public class StaffWatch extends Module {
                matrices.pushMatrix();
                matrices.translate(Math.round(x), Math.round(y));
                matrices.scale(sc, sc);
-               PurpleCard.card(ctx, 0, 0, boxWidth, boxHeight);
+               com.jfant.specter.render.HudCards.background(ctx, this.spot, 0, 0, boxWidth, boxHeight);
                matrices.translate(7.0F, 7.0F);
-               CardText.draw(ctx, "Staff Watch", 0.0F, 0.0F, -1065473, true);
+               CardText.draw(ctx, "Staff Watch", 0.0F, 0.0F, com.jfant.specter.gui.theme.Pal.hudLabel, true);
                CardText.draw(ctx, count, (float)(innerWidth - CardText.width(count)), 0.0F, countColor, true);
-               ctx.fill(0, 11, innerWidth, 12, 1440926975);
+               ctx.fill(0, 11, innerWidth, 12, com.jfant.specter.gui.theme.Pal.divider);
                int rowY = 15;
                if (this.lines.isEmpty()) {
-                  CardText.draw(ctx, "No staff on this server", 0.0F, (float)rowY, -4149795, true);
+                  CardText.draw(ctx, "No staff on this server", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
                }
 
                for (Object line : this.lines) {
@@ -436,7 +436,7 @@ public class StaffWatch extends Module {
                }
 
                if (more > 0) {
-                  CardText.draw(ctx, "+" + more + " more", 0.0F, (float)rowY, -4149795, true);
+                  CardText.draw(ctx, "+" + more + " more", 0.0F, (float)rowY, com.jfant.specter.gui.theme.Pal.hudDim, true);
                }
 
                matrices.popMatrix();
@@ -446,8 +446,8 @@ public class StaffWatch extends Module {
    }
 
    private void drawHeading(GuiGraphicsExtractor ctx, Font tr, StaffTeams.Rank rank, int online, int y) {
-      CardText.draw(ctx, rank.plural, 0.0F, (float)y, -1911561, true);
-      CardText.draw(ctx, Integer.toString(online), (float)(CardText.width(rank.plural) + 4), (float)y, -4149795, true);
+      CardText.draw(ctx, rank.plural, 0.0F, (float)y, com.jfant.specter.gui.theme.Pal.hudText, true);
+      CardText.draw(ctx, Integer.toString(online), (float)(CardText.width(rank.plural) + 4), (float)y, com.jfant.specter.gui.theme.Pal.hudDim, true);
    }
 
    private void drawRow(GuiGraphicsExtractor ctx, Font tr, StaffWatch.Person p, int y, int innerWidth, long now) {
@@ -457,7 +457,7 @@ public class StaffWatch extends Module {
       String status = status(p, now);
       int statusWidth = status.isEmpty() ? 0 : CardText.width(status) + 6;
       int nameRoom = innerWidth - 8 - 4 - statusWidth;
-      CardText.draw(ctx, clip(tr, this.nameText(p), nameRoom), 12.0F, (float)y, left ? -4149795 : -1, true);
+      CardText.draw(ctx, clip(tr, this.nameText(p), nameRoom), 12.0F, (float)y, left ? com.jfant.specter.gui.theme.Pal.hudDim : com.jfant.specter.gui.theme.Pal.hudText, true);
       if (!status.isEmpty()) {
          CardText.draw(ctx, status, (float)(innerWidth - CardText.width(status)), (float)y, statusColor(p, now), true);
       }
@@ -495,7 +495,7 @@ public class StaffWatch extends Module {
       if (p.leftAt != 0L) {
          return -4149795;
       } else if (p.near) {
-         return PurpleCard.lerp(-43691, -1911561, (float)Math.min(1.0, p.distance / 96.0));
+         return PurpleCard.lerp(com.jfant.specter.gui.theme.Pal.danger, com.jfant.specter.gui.theme.Pal.hudText, (float)Math.min(1.0, p.distance / 96.0));
       } else {
          return !offTab(p, now) && p.mode != GameType.SPECTATOR ? -1065473 : -22016;
       }

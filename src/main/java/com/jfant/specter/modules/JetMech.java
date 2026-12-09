@@ -77,6 +77,7 @@ public class JetMech extends Module implements MechAnim.Config {
    private final SettingGroup sgEffects = this.settings.createGroup("Effects");
    private final SettingGroup sgLook = this.settings.createGroup("Paint");
    private final SettingGroup sgMulti = this.settings.createGroup("Multiplayer");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
 
    private final Setting<Boolean> self = this.sgGeneral
       .add(new BoolSetting.Builder().name("self").description("Show yourself as the mech (third person, freecam and the inventory preview).").defaultValue(true).build());
@@ -88,7 +89,7 @@ public class JetMech extends Module implements MechAnim.Config {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> reverse = this.sgGeneral
+   private final Setting<Boolean> reverse = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("reverse-transformation")
@@ -97,7 +98,7 @@ public class JetMech extends Module implements MechAnim.Config {
             .visible(this.transformation::get)
             .build()
       );
-   private final Setting<Double> animSpeed = this.sgGeneral
+   private final Setting<Double> animSpeed = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("animation-speed")
@@ -107,7 +108,7 @@ public class JetMech extends Module implements MechAnim.Config {
             .sliderRange(0.25, 3.0)
             .build()
       );
-   private final Setting<Double> modelScale = this.sgGeneral
+   private final Setting<Double> modelScale = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("model-scale")
@@ -125,7 +126,7 @@ public class JetMech extends Module implements MechAnim.Config {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Boolean> landingGear = this.sgFlight
+   private final Setting<Boolean> landingGear = this.sgAdvanced
       .add(new BoolSetting.Builder().name("landing-gear").description("Lower the landing gear when the jet is on the ground.").defaultValue(true).build());
    private final Setting<Boolean> afterburners = this.sgEffects
       .add(
@@ -153,7 +154,7 @@ public class JetMech extends Module implements MechAnim.Config {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> volume = this.sgEffects
+   private final Setting<Double> volume = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("sound-volume")
@@ -209,7 +210,7 @@ public class JetMech extends Module implements MechAnim.Config {
             .onChanged(v -> sendClientInformation())
             .build()
       );
-   private final Setting<Others> others = this.sgMulti
+   private final Setting<Others> others = this.sgAdvanced
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("show-others"))
                   .description(

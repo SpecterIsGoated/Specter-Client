@@ -1,7 +1,6 @@
 package com.jfant.specter.modules;
 
 import com.jfant.specter.SpecterClientAddon;
-import com.jfant.specter.bypass.BypassToast;
 import com.jfant.specter.cave.CaveAnalysis;
 import com.jfant.specter.cave.CaveMemory;
 import com.jfant.specter.core.events.render.Render2DEvent;
@@ -21,23 +20,28 @@ import com.jfant.specter.core.utils.render.NametagUtils;
 import com.jfant.specter.core.utils.render.RenderUtils;
 import com.jfant.specter.core.utils.render.color.Color;
 import com.jfant.specter.core.utils.render.color.SettingColor;
+import com.jfant.specter.notify.Alerts;
+import com.jfant.specter.render.EspStyle;
+import com.jfant.specter.webhook.Webhook;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 
+/** Finds straight hand-dug tunnels in the chunks you load and marks them with a purple beam. */
 public class DrillTunnelFinderEsp extends Module {
-   private static final int NOTIFY_REACH = 2;
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private static final Color LABEL_TEXT = new Color(235, 235, 235);
+
+   private final SettingGroup sgGeneral = this.settings.createGroup("Detection");
    private final SettingGroup sgAlerts = this.settings.createGroup("Alerts");
    private final SettingGroup sgRender = this.settings.createGroup("Render");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<Integer> range = this.sgGeneral
       .add(
          new IntSetting.Builder()
@@ -48,11 +52,11 @@ public class DrillTunnelFinderEsp extends Module {
             .sliderRange(4, 32)
             .build()
       );
-   private final Setting<Integer> minY = this.sgGeneral
+   private final Setting<Integer> minY = this.sgAdvanced
       .add(new IntSetting.Builder().name("min-y").description("The lowest height looked at.").defaultValue(-64).range(-64, 320).sliderRange(-64, 128).build());
-   private final Setting<Integer> maxY = this.sgGeneral
+   private final Setting<Integer> maxY = this.sgAdvanced
       .add(new IntSetting.Builder().name("max-y").description("The highest height looked at.").defaultValue(128).range(-64, 320).sliderRange(-64, 320).build());
-   private final Setting<Integer> minTunnel = this.sgGeneral
+   private final Setting<Integer> minTunnel = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("min-tunnel")
@@ -62,7 +66,7 @@ public class DrillTunnelFinderEsp extends Module {
             .sliderRange(4, 32)
             .build()
       );
-   private final Setting<Integer> maxTunnels = this.sgGeneral
+   private final Setting<Integer> maxTunnels = this.sgAdvanced
       .add(
          new IntSetting.Builder()
             .name("max-tunnels")
@@ -72,14 +76,9 @@ public class DrillTunnelFinderEsp extends Module {
             .sliderRange(0, 15)
             .build()
       );
-   private final Setting<Boolean> skipOwn = this.sgGeneral
+   private final Setting<Boolean> skipOwn = this.sgAdvanced
       .add(new BoolSetting.Builder().name("skip-own").description("Leave out tunnels you dug yourself this session.").defaultValue(true).build());
-   private final Setting<Boolean> chat = this.sgAlerts
-      .add(new BoolSetting.Builder().name("chat").description("Say in chat when a new tunnel is found.").defaultValue(true).build());
-   private final Setting<Boolean> popup = this.sgAlerts
-      .add(new BoolSetting.Builder().name("popup").description("Show a pop-up when a new tunnel is found.").defaultValue(true).build());
-   private final Setting<Boolean> sound = this.sgAlerts
-      .add(new BoolSetting.Builder().name("sound").description("Play a bell with the pop-up.").defaultValue(true).visible(this.popup::get).build());
+   private final Alerts alerts = new Alerts(this, this.sgAlerts, this.sgAdvanced, "Drill Tunnel Finder", false);
    private final Setting<SettingColor> color = this.sgRender
       .add(
          new ColorSetting.Builder()
@@ -90,7 +89,7 @@ public class DrillTunnelFinderEsp extends Module {
       );
    private final Setting<Boolean> beams = this.sgRender
       .add(new BoolSetting.Builder().name("beams").description("Draw a beam up from each tunnel.").defaultValue(true).build());
-   private final Setting<SettingColor> beamColor = this.sgRender
+   private final Setting<SettingColor> beamColor = this.sgAdvanced
       .add(
          new ColorSetting.Builder()
             .name("beam-color")
@@ -99,10 +98,12 @@ public class DrillTunnelFinderEsp extends Module {
             .visible(this.beams::get)
             .build()
       );
-   private final Setting<Boolean> labels = this.sgRender
+   private final Setting<Boolean> labels = this.sgAdvanced
       .add(new BoolSetting.Builder().name("labels").description("Label each tunnel with what it is and how long.").defaultValue(true).build());
    private final Setting<Boolean> tracers = this.sgRender
       .add(new BoolSetting.Builder().name("tracers").description("Draw a line from you to each tunnel.").defaultValue(false).build());
+   private final EspStyle espStyle = new EspStyle(this.sgAdvanced);
+
    private final CaveMemory memory = new CaveMemory("Drill Tunnel Finder Esp");
    private List<CaveAnalysis.Spot> spots = List.of();
    private CaveAnalysis.Result result;
@@ -110,7 +111,11 @@ public class DrillTunnelFinderEsp extends Module {
    private final Vector3d labelPos = new Vector3d();
    private final Color line = new Color();
    private final Color beamLine = new Color();
-   private static final Color LABEL_TEXT = new Color(235, 235, 235);
+
+   // saves from before the alert rework kept separate chat / pop-up switches
+   {
+      this.alerts.migrate("chat", "popup");
+   }
 
    public DrillTunnelFinderEsp() {
       super(SpecterClientAddon.ESP, "drill-tunnel-finder-esp", "Finds straight hand-dug tunnels, marked with a purple beam.");
@@ -147,44 +152,32 @@ public class DrillTunnelFinderEsp extends Module {
 
    @EventHandler
    private void onTick(TickEvent.Post event) {
-      CaveAnalysis.Settings s = new CaveAnalysis.Settings(2147483647, false, true, this.minTunnel.get(), this.skipOwn.get());
+      CaveAnalysis.Settings s = new CaveAnalysis.Settings(Integer.MAX_VALUE, false, true, this.minTunnel.get(), this.skipOwn.get());
       CaveAnalysis.Result r = this.memory.tick(this.mc, this.range.get(), this.minY.get(), this.maxY.get(), s);
-      if (r != null && this.mc.player != null) {
-         this.result = r;
-         List<CaveAnalysis.Spot> sorted = new ArrayList<>(r.spots());
-         double px = this.mc.player.getX();
-         double pz = this.mc.player.getZ();
-         sorted.sort(Comparator.comparingDouble(sp -> (sp.x() + 0.5 - px) * (sp.x() + 0.5 - px) + (sp.z() + 0.5 - pz) * (sp.z() + 0.5 - pz)));
-         this.spots = sorted;
-
-         for (CaveAnalysis.Spot spot : this.spots) {
-            this.announce(spot);
-         }
-      }
+      if (r == null || this.mc.player == null) return;
+      this.result = r;
+      List<CaveAnalysis.Spot> sorted = new ArrayList<>(r.spots());
+      double px = this.mc.player.getX();
+      double pz = this.mc.player.getZ();
+      sorted.sort(Comparator.comparingDouble(sp -> (sp.x() + 0.5 - px) * (sp.x() + 0.5 - px) + (sp.z() + 0.5 - pz) * (sp.z() + 0.5 - pz)));
+      this.spots = sorted;
+      for (CaveAnalysis.Spot spot : this.spots) this.announce(spot);
    }
 
    private void announce(CaveAnalysis.Spot spot) {
       int cx = spot.x() >> 4;
       int cz = spot.z() >> 4;
-
       for (int dx = -2; dx <= 2; dx++) {
          for (int dz = -2; dz <= 2; dz++) {
-            if (this.announced.contains(ChunkPos.pack(cx + dx, cz + dz))) {
-               return;
-            }
+            if (this.announced.contains(ChunkPos.pack(cx + dx, cz + dz))) return;
          }
       }
 
       this.announced.add(ChunkPos.pack(cx, cz));
       String text = title(spot) + " at " + spot.x() + ", " + spot.y() + ", " + spot.z() + " (" + spot.length() + " blocks long)";
       SpecterClientAddon.LOG.info("Drill Tunnel Finder Esp: {} ({}x{})", new Object[]{text, spot.w(), spot.h()});
-      if (this.chat.get()) {
-         this.info("%s", new Object[]{text});
-      }
-
-      if (this.popup.get()) {
-         BypassToast.addOrUpdate(new ItemStack(Items.IRON_PICKAXE), title(spot), Component.literal(text), this.sound.get());
-      }
+      this.alerts.send(new ItemStack(Items.IRON_PICKAXE), title(spot), text);
+      this.alerts.webhook(new Webhook.Embed(title(spot), text, Webhook.ORANGE).context());
    }
 
    private static String title(CaveAnalysis.Spot spot) {
@@ -194,51 +187,46 @@ public class DrillTunnelFinderEsp extends Module {
    @EventHandler
    private void onRender3D(Render3DEvent event) {
       int shown = Math.min(this.maxTunnels.get(), this.spots.size());
-      if (shown != 0) {
-         SettingColor c = this.color.get();
-         SettingColor b = this.beamColor.get();
-         this.line.set(c.r, c.g, c.b, 255);
-         this.beamLine.set(b.r, b.g, b.b, b.a);
-         Vec3 from = RenderUtils.center;
-
-         for (int i = 0; i < shown; i++) {
-            CaveAnalysis.Spot spot = this.spots.get(i);
-            event.renderer.box(spot.x(), spot.y(), spot.z(), spot.x() + 1, spot.y() + 1, spot.z() + 1, c, this.line, ShapeMode.Both, 0);
-            if (this.beams.get()) {
-               event.renderer.line(spot.x() + 0.5, spot.y() + 1, spot.z() + 0.5, spot.x() + 0.5, spot.y() + 48, spot.z() + 0.5, this.beamLine);
-            }
-
-            if (this.tracers.get() && from != null) {
-               event.renderer.line(from.x, from.y, from.z, spot.x() + 0.5, spot.y() + 0.5, spot.z() + 0.5, this.line);
-            }
+      if (shown == 0) return;
+      SettingColor c = this.color.get();
+      SettingColor b = this.beamColor.get();
+      this.line.set(c.r, c.g, c.b, 255);
+      this.beamLine.set(b.r, b.g, b.b, b.a);
+      Vec3 from = RenderUtils.center;
+      for (int i = 0; i < shown; i++) {
+         CaveAnalysis.Spot spot = this.spots.get(i);
+         this.espStyle.colours(c, this.line, this.mc.player.distanceToSqr(spot.x() + 0.5, spot.y() + 0.5, spot.z() + 0.5));
+         event.renderer.box(spot.x(), spot.y(), spot.z(), spot.x() + 1, spot.y() + 1, spot.z() + 1, this.espStyle.side(), this.espStyle.line(), this.espStyle.mode(ShapeMode.Both), 0);
+         if (this.beams.get()) {
+            event.renderer.line(spot.x() + 0.5, spot.y() + 1, spot.z() + 0.5, spot.x() + 0.5, spot.y() + 48, spot.z() + 0.5, this.beamLine);
+         }
+         if (this.tracers.get() && from != null) {
+            event.renderer.line(from.x, from.y, from.z, spot.x() + 0.5, spot.y() + 0.5, spot.z() + 0.5, this.line);
          }
       }
    }
 
    @EventHandler
    private void onRender2D(Render2DEvent event) {
-      if (this.labels.get()) {
-         int shown = Math.min(this.maxTunnels.get(), this.spots.size());
-         if (shown != 0) {
-            TextRenderer text = TextRenderer.get();
-            SettingColor c = this.color.get();
-            this.line.set(c.r, c.g, c.b, 255);
-
-            for (int i = 0; i < shown; i++) {
-               CaveAnalysis.Spot spot = this.spots.get(i);
-               this.labelPos.set(spot.x() + 0.5, spot.y() + 1.8, spot.z() + 0.5);
-               if (NametagUtils.to2D(this.labelPos, 1.3)) {
-                  String head = title(spot);
-                  String second = spot.length() + " blocks";
-                  NametagUtils.begin(this.labelPos, event.graphics);
-                  text.begin(event.graphics);
-                  double h = text.getHeight(true);
-                  text.render(head, -text.getWidth(head, true) / 2.0, -h * 2.0, this.line, true);
-                  text.render(second, -text.getWidth(second, true) / 2.0, -h, LABEL_TEXT, true);
-                  text.end();
-                  NametagUtils.end(event.graphics);
-               }
-            }
+      if (!this.labels.get()) return;
+      int shown = Math.min(this.maxTunnels.get(), this.spots.size());
+      if (shown == 0) return;
+      TextRenderer text = TextRenderer.get();
+      SettingColor c = this.color.get();
+      this.line.set(c.r, c.g, c.b, 255);
+      for (int i = 0; i < shown; i++) {
+         CaveAnalysis.Spot spot = this.spots.get(i);
+         this.labelPos.set(spot.x() + 0.5, spot.y() + 1.8, spot.z() + 0.5);
+         if (NametagUtils.to2D(this.labelPos, 1.3)) {
+            String head = title(spot);
+            String second = spot.length() + " blocks";
+            NametagUtils.begin(this.labelPos, event.graphics);
+            text.begin(event.graphics);
+            double h = text.getHeight(true);
+            text.render(head, -text.getWidth(head, true) / 2.0, -h * 2.0, this.line, true);
+            text.render(second, -text.getWidth(second, true) / 2.0, -h, LABEL_TEXT, true);
+            text.end();
+            NametagUtils.end(event.graphics);
          }
       }
    }

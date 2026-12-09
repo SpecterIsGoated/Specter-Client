@@ -21,11 +21,10 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 
 public class Jesus extends Module {
-   private final SettingGroup sgWater = this.settings.getDefaultGroup();
-   private final SettingGroup sgLava = this.settings.createGroup("Lava");
+   private final SettingGroup sgWater = this.settings.createGroup("Liquids");
    private final SettingGroup sgDip = this.settings.createGroup("Dipping");
    private final Setting<Boolean> water = this.sgWater.add(new BoolSetting.Builder().name("water").description("Walk on water.").defaultValue(true).build());
-   private final Setting<Boolean> lava = this.sgLava
+   private final Setting<Boolean> lava = this.sgWater
       .add(
          new BoolSetting.Builder()
             .name("lava")
@@ -33,7 +32,7 @@ public class Jesus extends Module {
             .defaultValue(false)
             .build()
       );
-   private final Setting<Boolean> lavaNeedsResistance = this.sgLava
+   private final Setting<Boolean> lavaNeedsResistance = this.sgWater
       .add(
          new BoolSetting.Builder()
             .name("only-with-fire-resistance")

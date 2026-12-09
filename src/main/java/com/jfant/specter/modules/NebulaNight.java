@@ -27,6 +27,7 @@ public class NebulaNight extends Module {
    private final SettingGroup sgGalaxy = this.settings.createGroup("Milky Way & Nebulae");
    private final SettingGroup sgMeteors = this.settings.createGroup("Shooting Stars");
    private final SettingGroup sgExtras = this.settings.createGroup("Aurora & Extras");
+   private final SettingGroup sgAdvanced = this.settings.createGroup("Advanced", false);
    private final Setting<NebulaNight.Quality> quality = this.sgGeneral
       .add(
          ((EnumSetting.Builder)((EnumSetting.Builder)((EnumSetting.Builder)new EnumSetting.Builder().name("quality"))
@@ -65,7 +66,7 @@ public class NebulaNight extends Module {
             .visible(this.stars::get)
             .build()
       );
-   private final Setting<Double> starBrightness = this.sgStars
+   private final Setting<Double> starBrightness = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("star-brightness")
@@ -76,7 +77,7 @@ public class NebulaNight extends Module {
             .visible(this.stars::get)
             .build()
       );
-   private final Setting<Double> twinkle = this.sgStars
+   private final Setting<Double> twinkle = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("star-twinkle")
@@ -87,7 +88,7 @@ public class NebulaNight extends Module {
             .visible(this.stars::get)
             .build()
       );
-   private final Setting<Boolean> cosmicDust = this.sgStars
+   private final Setting<Boolean> cosmicDust = this.sgAdvanced
       .add(new BoolSetting.Builder().name("cosmic-dust").description("Faint violet motes that drift a little against the stars.").defaultValue(true).build());
    private final Setting<Boolean> milkyWay = this.sgGalaxy
       .add(
@@ -97,7 +98,7 @@ public class NebulaNight extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> milkyWayIntensity = this.sgGalaxy
+   private final Setting<Double> milkyWayIntensity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("milky-way-intensity")
@@ -116,7 +117,7 @@ public class NebulaNight extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> nebulaIntensity = this.sgGalaxy
+   private final Setting<Double> nebulaIntensity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("nebula-intensity")
@@ -161,7 +162,7 @@ public class NebulaNight extends Module {
             .defaultValue(true)
             .build()
       );
-   private final Setting<Double> frequency = this.sgMeteors
+   private final Setting<Double> frequency = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("shooting-star-frequency")
@@ -172,7 +173,7 @@ public class NebulaNight extends Module {
             .visible(this.shootingStars::get)
             .build()
       );
-   private final Setting<Double> meteorSpeed = this.sgMeteors
+   private final Setting<Double> meteorSpeed = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("shooting-star-speed")
@@ -183,7 +184,7 @@ public class NebulaNight extends Module {
             .visible(this.shootingStars::get)
             .build()
       );
-   private final Setting<Double> meteorSize = this.sgMeteors
+   private final Setting<Double> meteorSize = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("shooting-star-size")
@@ -194,7 +195,7 @@ public class NebulaNight extends Module {
             .visible(this.shootingStars::get)
             .build()
       );
-   private final Setting<Double> trailLength = this.sgMeteors
+   private final Setting<Double> trailLength = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("meteor-trail-length")
@@ -205,7 +206,7 @@ public class NebulaNight extends Module {
             .visible(this.shootingStars::get)
             .build()
       );
-   private final Setting<Boolean> fireballs = this.sgMeteors
+   private final Setting<Boolean> fireballs = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("fireballs")
@@ -214,7 +215,7 @@ public class NebulaNight extends Module {
             .visible(this.shootingStars::get)
             .build()
       );
-   private final Setting<Boolean> showers = this.sgMeteors
+   private final Setting<Boolean> showers = this.sgAdvanced
       .add(
          new BoolSetting.Builder()
             .name("meteor-showers")
@@ -250,7 +251,7 @@ public class NebulaNight extends Module {
             .defaultValue(false)
             .build()
       );
-   private final Setting<Double> constellationBrightness = this.sgExtras
+   private final Setting<Double> constellationBrightness = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("constellation-brightness")
@@ -261,9 +262,9 @@ public class NebulaNight extends Module {
             .visible(this.constellations::get)
             .build()
       );
-   private final Setting<Boolean> horizonGlow = this.sgExtras
+   private final Setting<Boolean> horizonGlow = this.sgAdvanced
       .add(new BoolSetting.Builder().name("horizon-glow").description("A soft violet and blue glow along the horizon.").defaultValue(true).build());
-   private final Setting<Double> horizonGlowIntensity = this.sgExtras
+   private final Setting<Double> horizonGlowIntensity = this.sgAdvanced
       .add(
          new DoubleSetting.Builder()
             .name("horizon-glow-intensity")

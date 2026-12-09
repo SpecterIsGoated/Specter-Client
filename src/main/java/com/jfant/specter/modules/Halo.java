@@ -40,7 +40,8 @@ public class Halo extends Module {
    private static final int SEGMENTS = 48;
    private static final int SIDES = 8;
 
-   private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
+   private final SettingGroup sgGeneral = this.settings.createGroup("Look");
+   private final SettingGroup sgMotion = this.settings.createGroup("Motion");
    private final Setting<Design> design = this.sgGeneral.add(new EnumSetting.Builder<Design>().name("design").description("Halo shape.").defaultValue(Design.Classic).build());
    private final Setting<ColorMode> colorMode = this.sgGeneral
       .add(
@@ -65,11 +66,11 @@ public class Halo extends Module {
       .add(new DoubleSetting.Builder().name("size").description("Ring radius in blocks.").defaultValue(0.3).range(0.15, 0.8).sliderRange(0.15, 0.6).build());
    private final Setting<Double> thickness = this.sgGeneral
       .add(new DoubleSetting.Builder().name("thickness").description("How thick the ring is.").defaultValue(0.04).range(0.01, 0.12).sliderRange(0.01, 0.1).build());
-   private final Setting<Double> spinSpeed = this.sgGeneral
+   private final Setting<Double> spinSpeed = this.sgMotion
       .add(new DoubleSetting.Builder().name("rotation-speed").description("Turns per second (rainbow and the patterned designs show it).").defaultValue(0.35).range(0.0, 3.0).sliderRange(0.0, 2.0).build());
    private final Setting<Double> glow = this.sgGeneral
       .add(new DoubleSetting.Builder().name("glow").description("Strength of the light around the ring. 0 turns it off.").defaultValue(1.0).range(0.0, 2.5).sliderRange(0.0, 2.0).build());
-   private final Setting<Boolean> followHead = this.sgGeneral
+   private final Setting<Boolean> followHead = this.sgMotion
       .add(new BoolSetting.Builder().name("follow-head").description("Tilt a little as you look up and down.").defaultValue(true).build());
 
    private float bob;
